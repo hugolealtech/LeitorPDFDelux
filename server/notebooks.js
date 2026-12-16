@@ -22,7 +22,7 @@ async function deleteNotebook(id) {
   if (!uuidPattern.test(String(id))) return null;
   const notebook = await getNotebook(id);
   if (!notebook) return null;
-  await notebookBackup(id, Buffer.from(JSON.stringify(notebook, null, 2)));
+  await fsp.rm(path.join(ROOT, "cadernos-backups", id), { recursive: true, force: true });
   if (notebook.tipo === "apostila" && uuidPattern.test(String(notebook.arquivoId || ""))) {
     await ensureDir(deletedDir);
     await atomicWrite(path.join(deletedDir, `${notebook.arquivoId}.json`), JSON.stringify({

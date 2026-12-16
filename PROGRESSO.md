@@ -116,3 +116,12 @@
   - `git diff --check`: passou.
   - `npm run test:all`: passou, 17 testes unitarios e E2E isolado. O E2E verificou arvore aninhada, recursos de caderno após recarregar, exclusao de PDF+caderno e backups em diretorios temporarios.
   - `docker compose up -d --build`: passou; container ficou `healthy` e `http://localhost:8096/health` retornou `{"status":"ok"}`. HTML e CSS atualizados confirmados pela porta 8096.
+
+## Exclusao permanente, responsividade e tema escuro
+- Data: 2026-12-16
+- Resultado: exclusão de PDFs e cadernos agora é permanente e remove também os backups anteriores desses itens; registros de PDFs órfãos também podem ser removidos. A leitura da biblioteca não regrava o registro sem alterações, evitando que uma atualização concorrente ressuscite uma exclusão. A interface informa que a ação não pode ser desfeita. O tema escuro passou a alternar e persistir a preferência; em telas pequenas, nomes longos quebram em linhas e as ações ficam abaixo do nome.
+- Verificacoes executadas:
+  - `npm run test:all`: passou (17 testes unitarios e E2E); o E2E verificou remoção física dos arquivos, dos backups anteriores e de registro órfão, além do tema persistente e layout mobile.
+  - `node -c` nos scripts alterados e `git diff --check`: passaram.
+  - Verificação de exclusão em container Docker com volumes temporários: PDF físico e registro órfão removidos; o E2E isolado também confirmou a remoção do caderno vinculado e dos backups anteriores. Os diretórios reais não foram usados.
+  - `docker compose up -d`: serviço ficou `healthy`; `/health` retornou `{"status":"ok"}` e assets versão `20261216-3` foram servidos na porta 8096.

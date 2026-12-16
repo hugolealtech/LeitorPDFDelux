@@ -25,6 +25,19 @@ async function main() {
       layout:getComputedStyle(document.querySelector(".library-layout")).display
     }));
     if(visual.background==="rgba(0, 0, 0, 0)"||visual.layout!=="flex")throw new Error("CSS da biblioteca nao foi aplicado");
+    await page.click("#theme");
+    let themeState = await page.evaluate(() => ({
+      dark: document.documentElement.classList.contains("dark"),
+      pressed: document.querySelector("#theme").getAttribute("aria-pressed"),
+      background: getComputedStyle(document.body).backgroundColor
+    }));
+    if (!themeState.dark || themeState.pressed !== "true" || themeState.background !== "rgb(17, 24, 39)") {
+      throw new Error("O tema escuro nao aplicou as cores");
+    }
+    await page.reload({ waitUntil: "networkidle" });
+    if (!await page.evaluate(() => document.documentElement.classList.contains("dark"))) throw new Error("O tema escuro nao persistiu ao recarregar");
+    await page.click("#theme");
+    if (await page.evaluate(() => document.documentElement.classList.contains("dark"))) throw new Error("O botao nao voltou ao tema claro");
     await page.click("#newNotebook");
     await page.waitForLoadState("networkidle");
     await page.fill("#title", "Caderno E2E");
@@ -59,10 +72,13 @@ async function main() {
     await page.waitForTimeout(300);
     if (!(await page.textContent("#results")).includes("Caderno E2E")) throw new Error("Busca E2E falhou");
     await page.waitForSelector('.library-item[data-kind="notebook"]');
+    const freeNotebookId = await page.evaluate(async () => (await fetch("/api/notebooks").then(r => r.json())).find(notebook => notebook.titulo === "Caderno E2E").id);
+    await seedBackup(dataDir, "cadernos-backups", freeNotebookId, "old-notebook.json");
     page.once("dialog", dialog => dialog.accept());
     await page.locator('.library-item[data-kind="notebook"] .delete-notebook').click();
-    await page.waitForFunction(() => document.querySelector(".toast")?.textContent.includes("Caderno excluído"));
+    await page.waitForFunction(() => document.querySelector(".toast")?.textContent.includes("Caderno excluído permanentemente"));
     if ((await page.textContent("#libraryItems")).includes("Caderno E2E")) throw new Error("Caderno nao foi excluido da biblioteca");
+    if (await pathExists(path.join(dataDir, "cadernos-backups", freeNotebookId))) throw new Error("Excluir um caderno preservou backups antigos");
 
     const pdf = await PDFDocument.create();
     pdf.addPage([300, 300]).drawText("Upload E2E");
@@ -134,14 +150,17 @@ async function main() {
     await emptyFolder.locator("xpath=../..").locator(".folder-menu").click();
     await page.click("#folderDeleteButton");
     await page.waitForFunction(async () => !(await fetch("/api/folders").then(r => r.json())).includes("DIREITO CIVIL/upload-um/pasta-vazia"));
+    await seedBackup(dataDir, "cadernos-backups", linkedNotebook.notebookId, "old-linked-notebook.json");
     page.once("dialog", dialog => dialog.accept());
     await page.locator('[data-testid="excluir-caderno-upload-um.pdf"]').click();
     await page.waitForFunction(async () => {
       const files = await fetch("/api/files").then(r => r.json());
       return !files.find(item => item.name === "upload-um.pdf").hasNotebook;
     });
-    const notebookBackups = await fsp.readdir(path.join(dataDir, "cadernos-backups", linkedNotebook.notebookId));
-    if (!notebookBackups.length) throw new Error("A exclusao do caderno nao criou backup");
+    if (await pathExists(path.join(dataDir, "cadernos-backups", linkedNotebook.notebookId))) throw new Error("Excluir o caderno integrado preservou backups antigos");
+    if (await pathExists(path.join(dataDir, "cadernos", `${linkedNotebook.notebookId}.json`))) {
+      throw new Error("O arquivo fisico do caderno nao foi excluido");
+    }
 
     await page.focus("#librarySplitter");
     await page.keyboard.press("ArrowRight");
@@ -154,6 +173,22 @@ async function main() {
     await page.waitForSelector("#folderColumn.open");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     if (overflow) throw new Error("Rolagem horizontal no celular");
+    const mobileName = await page.locator('.library-item[data-kind="pdf"]').first().evaluate(row => {
+      const name = row.querySelector(".library-item-main strong");
+      name.textContent = "ApostilaDeTesteComNomeMuitoLongo_".repeat(4) + ".pdf";
+      const main = row.querySelector(".library-item-main");
+      const actions = row.querySelector(".item-actions");
+      return {
+        width: name.getBoundingClientRect().width,
+        height: name.getBoundingClientRect().height,
+        lineHeight: parseFloat(getComputedStyle(name).lineHeight),
+        actionsTop: actions.getBoundingClientRect().top,
+        mainBottom: main.getBoundingClientRect().bottom
+      };
+    });
+    if (mobileName.width < 120 || mobileName.height <= mobileName.lineHeight * 1.5 || mobileName.actionsTop < mobileName.mainBottom - 1) {
+      throw new Error("O nome do PDF nao quebrou linhas nem ganhou espaco suficiente no celular");
+    }
     const readerId=await page.evaluate(async()=>{const files=await fetch("/api/files").then(r=>r.json());return files.find(f=>f.name==="upload-um.pdf")?.id||""});
     if(readerId){
       await page.goto(`http://127.0.0.1:${port}/leitor.html?id=${readerId}`,{waitUntil:"networkidle"});
@@ -175,6 +210,10 @@ async function main() {
         return files.find(file=>file.id===id);
       },readerId);
       if(!linked?.hasNotebook)throw new Error("PDF nao exibiu o caderno depois da recriacao");
+      const pdfPath = path.join(apostilasDir, ...linked.path.split("/"));
+      const notebookPath = path.join(dataDir, "cadernos", `${linked.notebookId}.json`);
+      await seedBackup(dataDir, "backups", readerId, "old-version.pdf");
+      await seedBackup(dataDir, "cadernos-backups", linked.notebookId, "old-linked-notebook.json");
       page.once("dialog", dialog => dialog.accept());
       await page.locator('[data-testid="excluir-pdf-upload-um.pdf"]').click();
       await page.waitForFunction(async id=>{
@@ -183,16 +222,56 @@ async function main() {
       },readerId);
       const notebooksAfterDelete=await page.evaluate(async()=>fetch("/api/notebooks").then(r=>r.json()));
       if(notebooksAfterDelete.some(notebook=>notebook.arquivoId===readerId))throw new Error("Caderno vinculado nao foi excluido junto com o PDF");
-      const pdfBackups=await fsp.readdir(path.join(dataDir,"backups",readerId));
-      const deletedNotebookBackups=await fsp.readdir(path.join(dataDir,"cadernos-backups",linked.notebookId));
-      if(!pdfBackups.length||!deletedNotebookBackups.length)throw new Error("A exclusao do PDF e do caderno nao gerou backup");
+      if (await pathExists(path.join(dataDir, "backups", readerId))) throw new Error("Excluir o PDF preservou backups antigos");
+      if (await pathExists(path.join(dataDir, "cadernos-backups", linked.notebookId))) throw new Error("Excluir o PDF preservou backups do caderno vinculado");
+      if (await pathExists(pdfPath)) throw new Error("O arquivo fisico do PDF nao foi excluido");
+      if (await pathExists(notebookPath)) throw new Error("O arquivo fisico do caderno integrado nao foi excluido");
     }
+    const orphan = await page.evaluate(async base64 => {
+      const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+      const form = new FormData();
+      form.append("pasta", "");
+      form.append("conflito", "manter ambos");
+      form.append("files", new File([bytes], "orphan-test.pdf", { type: "application/pdf" }));
+      const response = await fetch("/api/files/upload", { method: "POST", headers: { "X-Requested-With": "XMLHttpRequest" }, body: form });
+      return (await response.json()).arquivos?.[0];
+    }, pdfBytes.toString("base64"));
+    if (!orphan?.sucesso || !orphan.id) throw new Error("Upload do PDF de teste para registro órfao falhou");
+    await fsp.unlink(path.join(apostilasDir, orphan.nomeFinal));
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.waitForFunction(async id => (await fetch("/api/files").then(r => r.json())).some(file => file.id === id && file.orphan), orphan.id);
+    const orphanRow = page.locator(`[data-id="${orphan.id}"]`);
+    if (!(await orphanRow.textContent()).includes("Arquivo ausente no servidor") || await orphanRow.locator("a").count()) {
+      throw new Error("O PDF órfao nao foi identificado como ausente");
+    }
+    page.once("dialog", dialog => dialog.accept());
+    await page.locator('[data-testid="excluir-pdf-orphan-test.pdf"]').click();
+    await page.waitForFunction(async id => !(await fetch("/api/files").then(r => r.json())).some(file => file.id === id), orphan.id);
+    const registry = JSON.parse(await fsp.readFile(path.join(dataDir, "registro.json"), "utf8"));
+    const orphanEntries = Object.entries(registry.files).filter(([, file]) => file.id === orphan.id);
+    if (orphanEntries.length) throw new Error(`Registro órfao do PDF de teste nao foi removido: ${JSON.stringify(orphanEntries)}`);
     await browser.close();
   } finally {
     server.kill("SIGTERM");
     await fsp.rm(base, { recursive: true, force: true });
   }
   console.log("E2E basico e upload passaram");
+}
+
+async function seedBackup(dataDir, directory, id, fileName) {
+  const dir = path.join(dataDir, directory, id);
+  await fsp.mkdir(dir, { recursive: true });
+  await fsp.writeFile(path.join(dir, fileName), "historical backup fixture");
+}
+
+async function pathExists(filePath) {
+  try {
+    await fsp.access(filePath);
+    return true;
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
 }
 
 async function unusedPort() {

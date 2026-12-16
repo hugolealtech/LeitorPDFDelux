@@ -35,6 +35,7 @@ async function listFiles() {
   const registry = await loadRegistry();
   const absoluteFiles = await walk(APOSTILAS);
   const byRelative = new Map();
+  let registryChanged = false;
   for (const full of absoluteFiles) {
     const real = await fsp.realpath(full).catch(() => null);
     if (!real || !await realInside(real)) continue;
@@ -42,9 +43,12 @@ async function listFiles() {
     byRelative.set(rel, real);
   }
   for (const [rel, full] of byRelative) {
-    if (!registry.files[rel]) registry.files[rel] = { id: randomUUID(), path: rel };
+    if (!registry.files[rel]) {
+      registry.files[rel] = { id: randomUUID(), path: rel };
+      registryChanged = true;
+    }
   }
-  await saveRegistry(registry);
+  if (registryChanged) await saveRegistry(registry);
   const notebooksByFile = new Map((await listNotebooks())
     .filter(notebook => notebook.tipo === "apostila" && notebook.arquivoId)
     .map(notebook => [notebook.arquivoId, notebook]));

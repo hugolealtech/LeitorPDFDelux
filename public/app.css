@@ -9,6 +9,7 @@
   --primary-soft: #dbeafe;
   --success: #16a34a;
   --danger: #dc2626;
+  color-scheme: light;
   font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -303,15 +304,21 @@ dialog input { width:100%; margin:4px 0 10px; }
 dialog [hidden] { display:none!important; }
 
 .mobile-folder-button { display: none; }
-.dark { --bg:#111827; --surface:#1f2937; --surface-soft:#172033; --border:#374151; --text:#f8fafc; --muted:#cbd5e1; background:var(--bg); }
+.dark { --bg:#111827; --surface:#1f2937; --surface-soft:#172033; --border:#374151; --text:#f8fafc; --muted:#cbd5e1; color-scheme:dark; background:var(--bg); }
 .dark body { background:var(--bg); }
-.dark body > header, .dark .folder-actions, .dark .library-detail, .dark .folder-column { background:var(--surface); }
+.dark body > header, .dark body > header button, .dark .folder-actions, .dark .library-detail, .dark .folder-column { background:var(--surface); color:var(--text); }
 .dark .library-layout { box-shadow:none; }
 .dark .folder-button.active { background:#1e3a5f; color:#bfdbfe; }
-.dark .folder-button:hover, .dark .library-item:hover { background:#263447; }
+.dark .folder-button:hover, .dark .folder-menu:hover, .dark .folder-expand:hover, .dark .library-item:hover { background:#263447; }
 .dark .library-item.selected { background:#1e3a5f; }
 .dark input, .dark select, .dark .detail-actions button, .dark .folder-actions button { background:#263447; color:var(--text); }
-.dark .item-actions button { background:#263447; color:var(--text); }
+.dark .item-actions button, .dark .upload-item button, .dark dialog menu button { background:#263447; color:var(--text); }
+.dark .drop-zone { border-color:#64748b; background:linear-gradient(135deg,#1f2937,#172033); color:#cbd5e1; }
+.dark .drop-zone:hover, .dark .drop-zone.dragover { border-color:#60a5fa; background:#1e3a5f; color:#dbeafe; }
+.dark .item-kind { background:#312e81; color:#e0e7ff; }
+.dark .library-item a { border-color:#475569; color:#93c5fd; }
+.dark .upload-item { background:var(--surface); }
+.dark .detail-actions button:first-child, .dark .folder-actions button:first-child, .dark dialog menu button:last-child { background:var(--primary); color:#fff; }
 
 @media (max-width: 800px) {
   body > header { height: 56px; padding: 0 12px; }
@@ -348,6 +355,10 @@ dialog [hidden] { display:none!important; }
   .detail-actions button { width:100%; }
   .detail-tools { flex-direction:column; }
   .detail-tools select { width:100%; }
-  .library-item { min-height:68px; }
+  .library-item { min-height:68px; flex-wrap:wrap; align-items:flex-start; }
+  .library-item-main { flex:1 1 140px; min-width:120px; }
+  .library-item-main strong { line-height:1.35; overflow-wrap:anywhere; word-break:normal; }
+  .library-item-main small { overflow-wrap:anywhere; }
+  .item-actions { flex:1 0 100%; min-width:0; justify-content:flex-start; }
   .selection-bar { position:fixed; left:8px; right:8px; bottom:8px; }
 }

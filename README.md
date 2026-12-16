@@ -43,11 +43,13 @@ Arquivos externos podem ser soltos sobre uma pasta ou sobre o painel da pasta at
 
 PDFs com caderno aparecem agrupados na mesma linha como **Caderno integrado**. O vínculo usa o UUID do PDF, então arrastar ou mover o PDF também mantém seu caderno na pasta de destino. Em cada PDF, **Organizar em pasta** cria uma subpasta com o nome do arquivo sem a extensão `.pdf` e move o conjunto para ela; outras apostilas também podem ser arrastadas para essa subpasta.
 
-Com uma pasta selecionada, **Nova pasta** cria uma subpasta nela. O menu de ações da pasta permite excluir sem digitar uma palavra de confirmação; por segurança, só pastas vazias podem ser excluídas. Use **Excluir caderno** na linha do caderno, com confirmação simples. Cadernos excluídos ficam em backup; se for um caderno integrado, o PDF continua disponível e o leitor oferece criar outro.
+Com uma pasta selecionada, **Nova pasta** cria uma subpasta nela. O menu de ações da pasta permite excluir sem digitar uma palavra de confirmação; por segurança, só pastas vazias podem ser excluídas. Use **Excluir caderno** na linha do caderno, com confirmação simples; a exclusão é permanente e o leitor oferece criar outro caderno integrado quando necessário.
 
-Use **Excluir PDF** para remover uma apostila da biblioteca. Se houver um caderno integrado, ele também será excluído; o PDF e o caderno ficam preservados em backups. A exclusão exige confirmação simples.
+Use **Excluir PDF** para remover permanentemente uma apostila da biblioteca. Se houver um caderno integrado, ele também será excluído. A confirmação informa que a ação não pode ser desfeita; PDFs e cadernos excluídos não geram backup e quaisquer backups anteriores desses itens também são apagados. Registros órfãos (arquivo já ausente do disco) são identificados e podem ser removidos pelo mesmo botão.
 
 Em celulares, arrastar PDFs pode variar conforme o navegador e o sistema. O menu de movimento funciona por toque e teclado. A divisória é persistida e pode ser operada pelas setas esquerda/direita.
+
+O botão **Tema escuro** no cabeçalho alterna entre os temas claro e escuro e lembra a escolha neste navegador. Em telas pequenas, nomes longos de PDFs quebram em várias linhas e as ações ficam abaixo do nome.
 
 ### Permissoes no Docker
 

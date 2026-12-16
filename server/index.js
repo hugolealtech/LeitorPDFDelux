@@ -157,21 +157,32 @@ app.delete("/api/files/:id", writeLimit, async (req, res, next) => {
   let found, linkedNotebook, content;
   const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
   try {
+    const registryAtStart = await loadRegistry();
+    const registeredEntry = Object.entries(registryAtStart.files).find(([, entry]) => entry.id === req.params.id);
+    if (!registeredEntry) return error(res, 404, "FILE_NOT_FOUND", "Apostila nao encontrada");
     found = await findFile(req.params.id);
-    if (!found) return error(res, 404, "FILE_NOT_FOUND", "Apostila nao encontrada");
-    content = await fsp.readFile(found.full);
+    if (found) {
+      try { content = await fsp.readFile(found.full); }
+      catch (readError) {
+        if (readError.code === "ENOENT") found = null;
+        else throw readError;
+      }
+    }
     linkedNotebook = (await listNotebooks()).find(item => item.tipo === "apostila" && item.arquivoId === req.params.id) || null;
-    await copyBackup(dataDir, req.params.id, content);
+    await fsp.rm(path.join(dataDir, "backups", req.params.id), { recursive: true, force: true });
     if (linkedNotebook && !await deleteNotebook(linkedNotebook.id)) {
       return error(res, 409, "NOTEBOOK_CONFLICT", "O caderno vinculado mudou durante a exclusao");
     }
-    await fsp.unlink(found.full);
+    if (found) {
+      try { await fsp.unlink(found.full); }
+      catch (unlinkError) { if (unlinkError.code !== "ENOENT") throw unlinkError; }
+    }
     const registry = await loadRegistry();
     for (const [relative, entry] of Object.entries(registry.files)) {
       if (entry.id === req.params.id) delete registry.files[relative];
     }
     await saveRegistry(registry);
-    console.log(JSON.stringify({ level: "info", event: "file_delete", id: req.params.id, nome: path.basename(found.rel), tamanho: content.length, resultado: "sucesso" }));
+    console.log(JSON.stringify({ level: "info", event: "file_delete", id: req.params.id, nome: path.basename(registeredEntry[0]), tamanho: content?.length || 0, resultado: "sucesso" }));
     return res.status(204).end();
   } catch (failure) {
     try {

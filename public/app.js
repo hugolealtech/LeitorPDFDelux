@@ -175,7 +175,7 @@ function itemsForFolder(){
   if(active.kind==="all")pdfItems=files;
   else if(active.kind==="none")pdfItems=files.filter(f=>!f.folder);
   else pdfItems=files.filter(f=>f.folder===active.value);
-  const itemArray=pdfItems.map(f=>({kind:"pdf",id:f.id,name:f.name,size:f.size,mtime:f.mtime,folder:f.folder,annotated:f.annotated,hasNotebook:f.hasNotebook,notebookId:f.notebookId}));
+  const itemArray=pdfItems.map(f=>({kind:"pdf",id:f.id,name:f.name,size:f.size,mtime:f.mtime,folder:f.folder,orphan:f.orphan,annotated:f.annotated,hasNotebook:f.hasNotebook,notebookId:f.notebookId}));
   let notebookItems=[];
   if(active.kind==="all")notebookItems=notebooks.filter(n=>n.tipo==="livre");
   else if(active.kind==="none")notebookItems=notebooks.filter(n=>n.tipo==="livre"&&!n.pasta);
@@ -194,9 +194,9 @@ function renderItems(){
     <div class="library-item ${selected.has(item.kind+":"+item.id)?"selected":""}" data-kind="${item.kind}" data-id="${item.id}" data-index="${index}" data-testid="item-${escapeHtml(item.name)}" draggable="${item.kind==="pdf"}">
       ${item.kind==="pdf"?`<input type="checkbox" aria-label="Selecionar ${escapeAttr(item.name)}" ${selected.has("pdf:"+item.id)?"checked":""}>`:"<span class=\"item-kind\">C</span>"}
       <span class="item-kind">${item.kind==="pdf"?"PDF":"C"}</span>
-      <div class="library-item-main"><strong>${escapeHtml(item.name)}</strong><small>${item.kind==="pdf"?formatSize(item.size)+" · "+(item.mtime?new Date(item.mtime).toLocaleDateString("pt-BR"):"")+" · "+(item.annotated?"Anotada":"")+(item.hasNotebook?" · Caderno integrado":""): "Caderno livre"}</small></div>
+      <div class="library-item-main"><strong>${escapeHtml(item.name)}</strong><small>${item.kind==="pdf"?(item.orphan?"Arquivo ausente no servidor · registro órfão":formatSize(item.size)+" · "+(item.mtime?new Date(item.mtime).toLocaleDateString("pt-BR"):"")+" · "+(item.annotated?"Anotada":"")+(item.hasNotebook?" · Caderno integrado":"")):"Caderno livre"}</small></div>
       <div class="item-actions">
-        <a href="${item.kind==="pdf"?"/leitor.html?id="+encodeURIComponent(item.id):"/caderno.html?id="+encodeURIComponent(item.id)}" data-testid="abrir-${escapeHtml(item.name)}">Abrir</a>
+        ${item.kind!=="pdf"||!item.orphan?`<a href="${item.kind==="pdf"?"/leitor.html?id="+encodeURIComponent(item.id):"/caderno.html?id="+encodeURIComponent(item.id)}" data-testid="abrir-${escapeHtml(item.name)}">Abrir</a>`:""}
         ${item.kind==="pdf"&&item.folder!==pdfFolderPath(item)?`<button class="make-pdf-folder" data-file-id="${item.id}" data-testid="criar-pasta-pdf-${escapeAttr(item.name)}" aria-label="Organizar ${escapeAttr(item.name)} em pasta" type="button">Organizar em pasta</button>`:""}
         ${item.kind==="pdf"?`<button class="delete-pdf" data-file-id="${item.id}" data-testid="excluir-pdf-${escapeAttr(item.name)}" aria-label="Excluir PDF ${escapeAttr(item.name)}${item.hasNotebook?" e o caderno vinculado":""}" type="button">${item.hasNotebook?"Excluir PDF e caderno":"Excluir PDF"}</button>`:""}
         ${item.hasNotebook?`<button class="delete-notebook" data-notebook-id="${item.notebookId}" data-testid="excluir-caderno-${escapeAttr(item.name)}" aria-label="Excluir caderno de ${escapeAttr(item.name)}" type="button">Excluir caderno</button>`:""}
@@ -249,21 +249,21 @@ async function organizePdfInFolder(id){
   }catch(error){showToast(error.message)}
 }
 async function removeNotebook(id){
-  if(!id||!confirm("Excluir este caderno? Uma cópia de segurança será mantida."))return;
+  if(!id||!confirm("Excluir este caderno permanentemente? Esta ação não pode ser desfeita."))return;
   try{
     await api("/api/notebooks/"+encodeURIComponent(id),{method:"DELETE",headers:{"X-Requested-With":"XMLHttpRequest"}});
-    await loadData();showToast("Caderno excluído");
+    await loadData();showToast("Caderno excluído permanentemente");
   }catch(error){showToast(error.message)}
 }
 async function removePdf(id){
   const file=files.find(item=>item.id===id);
   if(!file||!confirm(file.hasNotebook
-    ? `Excluir "${file.name}" e seu caderno vinculado? Cópias de segurança serão mantidas.`
-    : `Excluir "${file.name}"? Uma cópia de segurança será mantida.`))return;
+    ? `Excluir "${file.name}" e seu caderno vinculado permanentemente? Esta ação não pode ser desfeita.`
+    : `Excluir "${file.name}" permanentemente? Esta ação não pode ser desfeita.`))return;
   try{
     await api("/api/files/"+encodeURIComponent(id),{method:"DELETE",headers:{"X-Requested-With":"XMLHttpRequest"}});
     selected.delete("pdf:"+id);
-    await loadData();showToast("PDF excluído com backup");
+    await loadData();showToast("PDF excluído permanentemente");
   }catch(error){showToast(error.message)}
 }
 function renderSelectionBar(){
@@ -400,6 +400,17 @@ window.addEventListener("keydown",e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="a"&&document.activeElement?.tagName!=="INPUT"){e.preventDefault();for(const item of itemsForFolder())if(item.kind==="pdf")selected.add("pdf:"+item.id);renderItems()}
   if(e.key==="Escape"){selected.clear();folderColumn.classList.remove("open");renderItems()}
 });
+
+const themeButton=document.getElementById("theme");
+function setDarkTheme(enabled){
+  document.documentElement.classList.toggle("dark",enabled);
+  localStorage.setItem("libraryTheme",enabled?"dark":"light");
+  themeButton.textContent=enabled?"Tema claro":"Tema escuro";
+  themeButton.setAttribute("aria-label",enabled?"Ativar tema claro":"Ativar tema escuro");
+  themeButton.setAttribute("aria-pressed",String(enabled));
+}
+setDarkTheme(localStorage.getItem("libraryTheme")==="dark");
+themeButton.onclick=()=>setDarkTheme(!document.documentElement.classList.contains("dark"));
 
 api("/api/config").then(config=>{
   maxConcurrency=config.uploadConcurrency||2;
