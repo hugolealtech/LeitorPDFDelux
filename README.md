@@ -124,3 +124,4 @@ npm run test:all
 - Busca por texto usa indice JSON local, nao SQLite FTS.
 - A conversao HTML->Markdown pode perder formatacoes nao representadas pelo Turndown.
 - Salvar PDF exige o mecanismo `saveDocument()` do pdf.js instalado.
+# LeitorPDFDelux
