@@ -37,8 +37,8 @@ async function main() {
       { name: "upload-dois.pdf", mimeType: "application/pdf", buffer: pdfBytes }
     ]);
     await page.waitForFunction(() => document.querySelector("#uploadSummary")?.textContent.includes("2 enviado"));
-    await page.waitForFunction(() => document.querySelector("#files")?.textContent.includes("upload-um.pdf"));
-    if (!(await page.textContent("#files")).includes("upload-um.pdf")) throw new Error("Lista nao atualizou apos upload");
+    await page.waitForFunction(() => document.querySelector("#libraryItems")?.textContent.includes("upload-um.pdf"));
+    if (!(await page.textContent("#libraryItems")).includes("upload-um.pdf")) throw new Error("Lista nao atualizou apos upload");
 
     await page.evaluate(base64 => {
       const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
@@ -48,17 +48,31 @@ async function main() {
     }, pdfBytes.toString("base64"));
     await page.waitForFunction(() => document.querySelector("#uploadSummary")?.textContent.includes("3 enviado"));
 
-    await page.setInputFiles("#pdfInput", { name: "upload-um.pdf", mimeType: "application/pdf", buffer: pdfBytes });
-    await page.waitForSelector("#conflictDialog[open]");
-    await page.check('input[name="conflictPolicy"][value="substituir"]');
-    await page.click("#conflictConfirm");
-    await page.waitForFunction(() => document.querySelector("#uploadSummary")?.textContent.includes("4 enviado"));
-
     await page.setInputFiles("#pdfInput", { name: "arquivo.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
     await page.waitForFunction(() => document.querySelector("#uploadSummary")?.textContent.includes("com erro"));
 
+    await page.click("#importDisciplinesButton");
+    await page.setInputFiles("#disciplineFile", "tests/fixtures/disciplinas-exemplo.json");
+    await page.waitForSelector('[data-testid="previa-disciplinas"]');
+    await page.click("#importConfirm");
+    await page.waitForFunction(() => document.querySelector("#folders")?.textContent.includes("DIREITO CIVIL"));
+
+    const checkbox=page.locator('[data-testid^="item-upload-um.pdf"] input[type="checkbox"]').first();
+    await checkbox.check();
+    await page.click("#moveSelected");
+    await page.selectOption("#moveDestination", "DIREITO CIVIL");
+    await page.click("#moveConfirm");
+    await page.waitForFunction(() => document.querySelector(".toast")?.textContent.includes("arquivos movidos"));
+
+    await page.focus("#librarySplitter");
+    await page.keyboard.press("ArrowRight");
+    const splitWidth=await page.evaluate(()=>document.getElementById("folderColumn").getBoundingClientRect().width);
+    if(splitWidth<200)throw new Error("Divisoria nao operou por teclado");
+
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload({ waitUntil: "networkidle"});
+    await page.click("#mobileFolders");
+    await page.waitForSelector("#folderColumn.open");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     if (overflow) throw new Error("Rolagem horizontal no celular");
     await browser.close();

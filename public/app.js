@@ -211,6 +211,14 @@ document.getElementById("dropZone").onclick=()=>document.getElementById("pdfInpu
 document.getElementById("dropZone").ondragover=e=>{e.preventDefault();e.currentTarget.classList.add("dragover")};
 document.getElementById("dropZone").ondragleave=e=>e.currentTarget.classList.remove("dragover");
 document.getElementById("dropZone").ondrop=e=>{e.preventDefault();e.currentTarget.classList.remove("dragover");uploadFiles(e.dataTransfer.files,active.kind==="all"||active.kind==="none"?"":active.value)};
+window.addEventListener("dragenter",e=>{if(e.dataTransfer?.types?.includes("Files"))document.body.classList.add("drag-window")});
+window.addEventListener("dragleave",e=>{if(!e.relatedTarget)document.body.classList.remove("drag-window")});
+window.addEventListener("drop",e=>{
+  if(!e.dataTransfer?.files?.length)return;
+  if(e.target.closest?.("#dropZone,.folder-row"))return;
+  e.preventDefault();document.body.classList.remove("drag-window");
+  uploadFiles(e.dataTransfer.files,active.kind==="all"||active.kind==="none"?"":active.value);
+});
 
 document.getElementById("newFolderButton").onclick=async()=>{const nome=prompt("Nome da nova pasta");if(!nome)return;try{await api("/api/folders",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"XMLHttpRequest"},body:JSON.stringify({nome})});await loadData()}catch(error){showToast(error.message)}};
 document.getElementById("newNotebook").onclick=async()=>{const pasta=active.kind==="all"||active.kind==="none"?"":active.value;try{const n=await api("/api/notebooks",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"XMLHttpRequest"},body:JSON.stringify({tipo:"livre",titulo:"Caderno sem titulo",pasta})});location.href="/caderno.html?id="+encodeURIComponent(n.id)}catch(error){showToast(error.message)}};

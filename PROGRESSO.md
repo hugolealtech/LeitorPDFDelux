@@ -61,3 +61,10 @@
 - Verificacoes executadas:
             - `npm run test:all`: passou, incluindo E2E desktop/mobile existente com upload.
             - Sintaxe de `public/app.js` validada com `node -c`.
+
+## Fase 4 — Selecao e arrastar e soltar
+- Data: 2026-12-16
+- Resultado: seleção por caixa/Ctrl/Shift/Esc, barra de ação, mover por menu, arrastar arquivos internos/externos e desfazer integrado ao layout.
+- Verificacoes executadas:
+            - `npm run test:all`: passou com Playwright desktop 1440x900 e celular 390x844.
+            - E2E ampliado: upload múltiplo, soltura externa, importação das 15 disciplinas, movimento e gaveta móvel.
