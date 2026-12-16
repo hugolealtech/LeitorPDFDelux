@@ -32,3 +32,13 @@
       - `npm run test:e2e`: passou com Playwright em diretórios temporários.
       - Desktop 1440x900: seleção múltipla, arrastar-e-soltar, conflito substituir e inválido passaram.
       - Mobile 390x844: página recarregada sem rolagem horizontal.
+
+      ## Fase 3 — Operacao e documentacao
+      - Data: 2026-12-16
+      - Resultado: README atualizado com variaveis de upload, proxy reverso e permissoes; endpoint `/api/config` expõe limites ao navegador; logs estruturados registram upload.
+      - Verificacoes executadas:
+        - `npm run test:all`: passou, 8 testes unitarios e E2E basico/upload.
+        - `npm audit --omit=dev`: passou com 0 vulnerabilidades.
+        - `docker compose up -d --build`: passou.
+        - `/health`: HTTP 200 e container `healthy`.
+        - POST multipart real no container: sucesso com 1 arquivo, UUID, ETag e resposta individual.

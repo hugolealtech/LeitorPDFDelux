@@ -36,6 +36,12 @@ const writeLimit = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: tr
 function error(res, status, code, message) { res.status(status).json({ code, message }); }
 
 app.get("/health", (req, res) => res.status(200).json({ status: "ok" }));
+app.get("/api/config", (req, res) => res.json({
+  maxPdfSizeMb: Number(process.env.MAX_PDF_SIZE_MB || 200),
+  maxUploadFiles: Number(process.env.MAX_UPLOAD_FILES || 20),
+  maxFolderDepth: Number(process.env.MAX_FOLDER_DEPTH || 3),
+  uploadConcurrency: Number(process.env.UPLOAD_CONCURRENCY || 2)
+}));
 
 app.use("/pdfjs", express.static(path.join(__dirname, "..", "public", "pdfjs"), {
   setHeaders(res, file) {

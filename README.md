@@ -17,6 +17,34 @@ Acesse `http://localhost:8096`. Coloque PDFs em `./apostilas` antes ou enquanto 
 - `AUTH_TOKEN`: quando preenchido, exige `Authorization: Bearer <token>`.
 - `MAX_PDF_SIZE_MB`: limite de upload, padrao `200`.
 - `BACKUP_RETENTION`: quantidade de backups PDF/caderno mantidos, padrao `10`.
+- `MAX_UPLOAD_FILES`: quantidade maxima de arquivos por requisicao, padrao `20`.
+- `MAX_FOLDER_DEPTH`: profundidade maxima das subpastas, padrao `3`.
+- `MIN_FREE_DISK_MB`: folga minima em disco antes de iniciar um upload, padrao `100 MB`.
+- `UPLOAD_CONCURRENCY`: uploads simultaneos no navegador, padrao `2`.
+
+## Adicionar PDFs pela interface
+
+Use **Adicionar PDFs** na area Apostilas ou arraste arquivos sobre a janela. A interface permite selecionar varios PDFs, escolher uma pasta existente ou criar uma nova, acompanhar progresso e cancelar/repetir envios.
+
+O servidor recebe o multipart em streaming, valida assinatura, tamanho, integridade de PDF e protecao por senha. O nome e a subpasta sao sanitizados. Nomes existentes oferecem manter ambos, substituir com backup ou ignorar. PDFs identicos sao sinalizados pela resposta como duplicatas.
+
+### Permissoes no Docker
+
+O container roda com o usuario nao-root `node`. Garanta escrita em `./apostilas` montado no host:
+
+```bash
+sudo chown -R 1000:1000 ./apostilas ./data ./exportacao
+sudo chmod -R u+rwX ./apostilas ./data ./exportacao
+```
+
+Se o host usa outro UID/GID, ajuste os numeros para o UID/GID do usuario que mantem os volumes ou aplique ACLs compatíveis, por exemplo `setfacl -m u:1000:rwx ./apostilas`. O arquivo pode ser validado com `docker compose exec leitor id`.
+
+### Proxy reverso
+
+Com Nginx, Traefik ou outro proxy, aumente os limites de corpo para pelo menos `MAX_PDF_SIZE_MB` por requisicao e permita varias partes. Exemplos:
+
+- Nginx: `client_max_body_size 200m;` e `proxy_read_timeout 300s;`
+- Traefik: configure limites do entrypoint/middleware conforme a versao utilizada e timeout de roteador/proxy adequado.
 
 ## PDF.js
 

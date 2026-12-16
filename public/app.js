@@ -31,7 +31,12 @@ const newFileIds=new Set();
 const queue=[];
 let running=0;
 let globalPolicy="manter ambos";
-const maxConcurrency=Number(localStorage.getItem("uploadConcurrency")||2);
+let maxConcurrency=Number(localStorage.getItem("uploadConcurrency")||2);
+let maxPdfSizeMb=200;
+api("/api/config").then(config=>{
+  if(config.uploadConcurrency>0)maxConcurrency=config.uploadConcurrency;
+  if(config.maxPdfSizeMb>0)maxPdfSizeMb=config.maxPdfSizeMb;
+}).catch(()=>{});
 
 function formatSize(bytes){if(bytes<1024)return bytes+" B";if(bytes<1024*1024)return (bytes/1024).toFixed(1)+" KB";return (bytes/1024/1024).toFixed(1)+" MB"}
 
@@ -145,7 +150,7 @@ function enqueue(files,policy){
   for(const file of files){
     let status="queued",message="Aguardando";
     if(!/\.pdf$/i.test(file.name)){status="error";message="Selecione um arquivo com extensao .pdf"}
-    else if(file.size>200*1024*1024){status="error";message="Arquivo maior que 200 MB"}
+    else if(file.size>maxPdfSizeMb*1024*1024){status="error";message=`Arquivo maior que ${maxPdfSizeMb} MB`}
     const item={uid:crypto.randomUUID(),file,status,message,progress:0,policy};
     queue.push(item);renderItem(item);
   }
