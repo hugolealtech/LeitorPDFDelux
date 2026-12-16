@@ -91,3 +91,10 @@
 - Verificacoes executadas:
             - Playwright abriu o leitor real e confirmou `display:flex`, fundo do painel lateral e cabeçalho estilizado.
             - `/app.css?v=20261216` respondeu com `Cache-Control: no-cache, no-store, must-revalidate`.
+
+## Ajuste de viewport e monitores
+- Data: 2026-12-16
+- Resultado: leitor agora acompanha viewport visual, resize e orientação; painel de caderno limitado em ultrawide; altura mobile ajustada ao cabeçalho real.
+- Verificacoes executadas:
+            - `npm run test:all`: passou com verificações E2E do leitor em 390x844 e 3840x2160.
+            - Confirmado que o painel lateral não passa de 960 px em ultrawide e que o layout não excede a altura da viewport mobile.

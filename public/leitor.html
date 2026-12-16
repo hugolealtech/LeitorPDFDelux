@@ -1,18 +1,26 @@
 <!doctype html>
 <html lang="pt-BR">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Leitor</title>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Leitor</title>
 <meta http-equiv="Cache-Control" content="no-cache">
 <link rel="stylesheet" href="/app.css?v=20261216"><style>
-html,body{height:100%;overflow:hidden}body>header{height:64px;box-sizing:border-box}body>header a{color:#2563eb;font-weight:700;text-decoration:none}body>header button{border:1px solid #dfe6ef;border-radius:8px;background:#fff;color:#172033;min-height:44px;padding:0 14px}
-.reader-layout{height:calc(100vh - 64px);display:flex;background:#eef2f7}.pdf-pane{flex:1;min-width:260px;background:#dde3ea}.notebook-pane{width:40%;min-width:280px;border-left:1px solid #dfe6ef;background:#fff}.reader-layout iframe{width:100%;height:100%;border:0}.splitter{width:8px;flex:0 0 8px;cursor:col-resize;background:#dfe6ef}.splitter:hover{background:#2563eb}.mobile-toggle{display:none}@media(max-width:800px){html,body{overflow:auto}.reader-layout{height:calc(100vh - 56px);flex-direction:column}.pdf-pane{height:65%}.notebook-pane{width:100%!important;height:35%;border-left:0;border-top:1px solid #dfe6ef}.splitter{display:none}}
+html,body{width:100%;height:100%;overflow:hidden}body>header{height:64px;box-sizing:border-box;min-width:0}body>header a{color:#2563eb;font-weight:700;text-decoration:none;flex:0 0 auto}body>header h1{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}body>header button{border:1px solid #dfe6ef;border-radius:8px;background:#fff;color:#172033;min-height:44px;padding:0 14px;flex:0 0 auto}
+.reader-layout{height:calc(var(--reader-height, 100dvh) - 64px);width:100%;display:flex;background:#eef2f7;overflow:hidden}.pdf-pane{flex:1 1 0;min-width:260px;min-height:0;background:#dde3ea}.notebook-pane{width:clamp(320px,40vw,960px);max-width:55vw;min-width:280px;min-height:0;flex:0 1 auto;border-left:1px solid #dfe6ef;background:#fff}.reader-layout iframe{display:block;width:100%;height:100%;border:0}.splitter{width:8px;flex:0 0 8px;cursor:col-resize;background:#dfe6ef}.splitter:hover,.splitter:focus-visible{background:#2563eb}.mobile-toggle{display:none}@media(max-width:800px){html,body{overflow:hidden}body>header{height:56px;padding:0 8px;gap:6px}body>header h1{font-size:clamp(13px,4vw,18px)}body>header button{padding:0 8px;font-size:13px}.reader-layout{height:calc(var(--reader-height, 100dvh) - 56px);flex-direction:column}.pdf-pane{width:100%;height:65%;min-height:0;flex:0 1 65%}.notebook-pane{width:100%!important;max-width:none;height:35%;min-height:0;flex:0 1 35%;border-left:0;border-top:1px solid #dfe6ef}.splitter{display:none}}
 </style></head>
 <body>
 <header><a href="/">Voltar</a><h1 id="title">Apostila</h1><button id="mark">Marcar página</button></header>
 <div class="reader-layout"><div class="pdf-pane"><iframe id="pdf" title="PDF"></iframe></div><div class="splitter" id="splitter"></div><div class="notebook-pane"><iframe id="notebook" title="Caderno"></iframe></div></div>
 <script>
 const id=new URL(location.href).searchParams.get("id");
+function syncReaderViewport(){
+  const height=window.visualViewport?.height||window.innerHeight;
+  document.documentElement.style.setProperty("--reader-height",`${height}px`);
+}
+syncReaderViewport();
+window.addEventListener("resize",syncReaderViewport,{passive:true});
+window.addEventListener("orientationchange",syncReaderViewport,{passive:true});
+window.visualViewport?.addEventListener("resize",syncReaderViewport,{passive:true});
 const width=localStorage.getItem("notebookWidth");
-if(width)document.querySelector(".notebook-pane").style.width=width+"px";
+if(width)document.querySelector(".notebook-pane").style.width=Math.min(Number(width),Math.min(innerWidth*.55,960))+"px";
 fetch("/api/files").then(r=>r.json()).then(files=>{const f=files.find(x=>x.id===id);if(f){title.textContent=f.name;pdf.src="/pdfjs/web/viewer.html?file="+encodeURIComponent("/api/files/"+id+"/content")}})
 fetch("/api/files/"+encodeURIComponent(id)+"/notebook").then(r=>r.json()).then(n=>{notebook.src="/caderno.html?id="+encodeURIComponent(n.id)+"&embedded=1"});
 fetch("/api/files/"+encodeURIComponent(id)+"/state").then(r=>r.json()).then(s=>{setTimeout(()=>postPage(s.page),600)});
@@ -24,5 +32,5 @@ window.addEventListener("message",e=>{
 });
 const split=document.getElementById("splitter"),pane=document.querySelector(".notebook-pane");let dragging=false;
 split.onpointerdown=()=>dragging=true;window.onpointerup=()=>dragging=false;
-window.onpointermove=e=>{if(dragging){const w=Math.max(280,innerWidth-e.clientX);pane.style.width=w+"px";localStorage.setItem("notebookWidth",w)}};
+window.onpointermove=e=>{if(dragging){const w=Math.max(280,Math.min(innerWidth*.55,960,innerWidth-e.clientX));pane.style.width=w+"px";localStorage.setItem("notebookWidth",w)}};
 </script></body></html>
