@@ -442,7 +442,11 @@ app.put("/api/files/:id/state", writeLimit, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-app.use(express.static(path.join(__dirname, "..", "public")));
+app.use(express.static(path.join(__dirname, "..", "public"), {
+  setHeaders(res, file) {
+    if (/\.(html|css|js)$/.test(file)) res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  }
+}));
 app.use((error, req, res, next) => {
   const status = error.status || (error.type === "entity.too.large" ? 413 : 500);
   if (status >= 500) console.error(JSON.stringify({ level: "error", message: error.message }));

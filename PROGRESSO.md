@@ -84,3 +84,10 @@
 - Verificacoes executadas:
             - Container reconstruído e saudável em 8096.
             - Playwright confirmou fundo aplicado, layout flex desktop e gaveta móvel sem rolagem horizontal.
+
+## Correcao visual do leitor
+- Data: 2026-12-16
+- Resultado: links CSS/JS receberam versão de cache, HTML sem cache e estilos dedicados ao cabeçalho/divisória/painéis foram aplicados em `/leitor.html`.
+- Verificacoes executadas:
+            - Playwright abriu o leitor real e confirmou `display:flex`, fundo do painel lateral e cabeçalho estilizado.
+            - `/app.css?v=20261216` respondeu com `Cache-Control: no-cache, no-store, must-revalidate`.

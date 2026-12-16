@@ -80,6 +80,8 @@ async function main() {
     await page.waitForSelector("#folderColumn.open");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     if (overflow) throw new Error("Rolagem horizontal no celular");
+    const readerId=await page.evaluate(async()=>{const files=await fetch("/api/files").then(r=>r.json());return files.find(f=>f.name==="upload-um.pdf")?.id||""});
+    if(readerId){await page.goto(`http://127.0.0.1:${port}/leitor.html?id=${readerId}`,{waitUntil:"networkidle"});const readerCss=await page.evaluate(()=>({header:getComputedStyle(document.querySelector("body>header")).backgroundColor,layout:getComputedStyle(document.querySelector(".reader-layout")).display,notebook:getComputedStyle(document.querySelector(".notebook-pane")).backgroundColor}));if(readerCss.layout!=="flex"||readerCss.notebook==="rgba(0, 0, 0, 0)")throw new Error("CSS do leitor nao foi aplicado")}
     await browser.close();
   } finally {
     server.kill("SIGTERM");
