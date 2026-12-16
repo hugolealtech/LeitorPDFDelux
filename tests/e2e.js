@@ -19,6 +19,11 @@ async function main() {
     const browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" });
+    const visual=await page.evaluate(()=>({
+      background:getComputedStyle(document.body).backgroundColor,
+      layout:getComputedStyle(document.querySelector(".library-layout")).display
+    }));
+    if(visual.background==="rgba(0, 0, 0, 0)"||visual.layout!=="flex")throw new Error("CSS da biblioteca nao foi aplicado");
     await page.click("#newNotebook");
     await page.waitForLoadState("networkidle");
     await page.fill("#title", "Caderno E2E");

@@ -77,3 +77,10 @@
             - `npm audit --omit=dev`: 0 vulnerabilidades.
             - `docker compose up -d --build`: passou e container ficou `healthy`.
             - Fluxo Docker real: 15 disciplinas importadas, dois PDFs enviados para DIREITO CIVIL e dois movidos para DIREITO CONSTITUCIONAL.
+
+## Correcao visual da biblioteca
+- Data: 2026-12-16
+- Resultado: folha `public/app.css` substituída por tema mestre-detalhe coerente, removendo a regra antiga `main` em três colunas.
+- Verificacoes executadas:
+            - Container reconstruído e saudável em 8096.
+            - Playwright confirmou fundo aplicado, layout flex desktop e gaveta móvel sem rolagem horizontal.
