@@ -21,12 +21,27 @@ Acesse `http://localhost:8096`. Coloque PDFs em `./apostilas` antes ou enquanto 
 - `MAX_FOLDER_DEPTH`: profundidade maxima das subpastas, padrao `3`.
 - `MIN_FREE_DISK_MB`: folga minima em disco antes de iniciar um upload, padrao `100 MB`.
 - `UPLOAD_CONCURRENCY`: uploads simultaneos no navegador, padrao `2`.
+- `MAX_IMPORT_JSON_MB`: tamanho máximo do JSON de disciplinas, padrão `25`.
 
 ## Adicionar PDFs pela interface
 
 Use **Adicionar PDFs** na area Apostilas ou arraste arquivos sobre a janela. A interface permite selecionar varios PDFs, escolher uma pasta existente ou criar uma nova, acompanhar progresso e cancelar/repetir envios.
 
 O servidor recebe o multipart em streaming, valida assinatura, tamanho, integridade de PDF e protecao por senha. O nome e a subpasta sao sanitizados. Nomes existentes oferecem manter ambos, substituir com backup ou ignorar. PDFs identicos sao sinalizados pela resposta como duplicatas.
+
+## Importar disciplinas
+
+Na biblioteca, use **Importar disciplinas** e selecione um JSON de backup. Apenas a chave `disciplines` é lida; os demais dados pessoais nunca são armazenados, exibidos ou registrados. A prévia mostra disciplinas novas, já existentes e arquivadas. Após confirmar, o sistema cria as 15 pastas sem duplicar importações já registradas.
+
+Cada disciplina recebe cor, peso e ordem no registro `data/disciplinas.json`. Renomear uma pasta atualiza o registro e os caminhos dos PDFs; o UUID dos PDFs não muda, portanto caderno e última página continuam vinculados.
+
+## Organizar e mover arquivos
+
+A biblioteca usa pastas à esquerda e itens à direita. Use a caixa de seleção por linha, Ctrl/Cmd+clique ou Shift+clique para selecionar várias apostilas. Ctrl/Cmd+A seleciona todos os PDFs visíveis e Esc limpa a seleção. Arraste para uma pasta ou use **Mover para…**, que é o caminho principal em celulares.
+
+Arquivos externos podem ser soltos sobre uma pasta ou sobre o painel da pasta ativa. Em conflito, escolha manter ambos, substituir com backup ou ignorar. Depois de mover, use **Desfazer** na mensagem por até 10 minutos.
+
+Em celulares, arrastar PDFs pode variar conforme o navegador e o sistema. O menu de movimento funciona por toque e teclado. A divisória é persistida e pode ser operada pelas setas esquerda/direita.
 
 ### Permissoes no Docker
 

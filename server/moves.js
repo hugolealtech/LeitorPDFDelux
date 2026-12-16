@@ -76,7 +76,10 @@ async function moveFiles({ ids, destination, policy = "manter ambos", apostilasD
   const reverse = [];
   const results = [];
   for (const id of [...new Set(Array.isArray(ids) ? ids : [])]) {
-    const found = Object.entries(registry.files).find(([, entry]) => entry.id === id);
+    const candidates = Object.entries(registry.files).filter(([, entry]) => entry.id === id);
+    const found = candidates.find(([rel]) => {
+      try { return fs.existsSync(path.resolve(apostilasDir, rel)); } catch { return false; }
+    }) || candidates[0];
     if (!found) { results.push({ id, sucesso: false, codigo: "FILE_NOT_FOUND", mensagem: "Arquivo nao encontrado" }); continue; }
     const oldRel = found[0];
     const source = path.resolve(apostilasDir, oldRel);

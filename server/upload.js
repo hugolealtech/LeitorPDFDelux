@@ -5,6 +5,13 @@ const crypto = require("crypto");
 const { randomUUID } = require("crypto");
 const { ensureDir, atomicWrite, copyBackup, etag, readJson } = require("./storage");
 
+let registryWriteQueue = Promise.resolve();
+function withRegistryLock(action) {
+  const run = registryWriteQueue.then(action, action);
+  registryWriteQueue = run.catch(() => {});
+  return run;
+}
+
 function normalizeName(originalName = "apostila.pdf") {
   let name = String(originalName).normalize("NFC");
   name = name.replace(/(%2e|%2f|%5c)/gi, "/");
@@ -177,57 +184,58 @@ async function processUploadedFile({ fileStream, originalName, apostilasDir, dat
   const duplicatePath = await findDuplicate(hash, apostilasDir);
   const duplicateRelative = duplicatePath ? path.relative(apostilasDir, duplicatePath).split(path.sep).join("/") : null;
   const name = normalizeName(originalName);
-  const registryFile = path.join(dataDir, "registro.json");
-  await ensureDir(dataDir);
-  const registry = await readJson(registryFile, { files: {} });
-  const relFolder = folderParts.join("/");
-  const preferredRelative = relFolder ? `${relFolder}/${name}` : name;
-  let finalRelative = preferredRelative;
-  let finalPath = path.join(destDir, name);
-  let registryId;
-  let ignored = false;
+  return withRegistryLock(async () => {
+    const registryFile = path.join(dataDir, "registro.json");
+    await ensureDir(dataDir);
+    const registry = await readJson(registryFile, { files: {} });
+    const relFolder = folderParts.join("/");
+    const preferredRelative = relFolder ? `${relFolder}/${name}` : name;
+    let finalRelative = preferredRelative;
+    let finalPath = path.join(destDir, name);
+    let registryId;
+    let ignored = false;
 
-  if (policy === "ignorar" && fs.existsSync(finalPath)) {
-    ignored = true;
-  } else if (policy === "substituir" && fs.existsSync(finalPath)) {
-    const oldContent = await fsp.readFile(finalPath);
-    const existingEntry = Object.entries(registry.files).find(([rel]) => rel === preferredRelative);
-    registryId = existingEntry?.[1]?.id || randomUUID();
-    await copyBackup(dataDir, registryId, oldContent);
-  } else {
-    if (policy !== "substituir") {
+    if (policy === "ignorar" && fs.existsSync(finalPath)) {
+      ignored = true;
+    } else if (policy === "substituir" && fs.existsSync(finalPath)) {
+      const oldContent = await fsp.readFile(finalPath);
+      const existingEntry = Object.entries(registry.files).find(([rel]) => rel === preferredRelative);
+      registryId = existingEntry?.[1]?.id || randomUUID();
+      await copyBackup(dataDir, registryId, oldContent);
+    } else if (policy !== "substituir") {
       finalRelative = availableName(destDir, name);
       finalPath = path.join(destDir, finalRelative);
     }
-  }
-  if (ignored) {
-    await fsp.unlink(tempPath).catch(() => {});
-    return { ignored: true, name, duplicadoDe: duplicateRelative };
-  }
-
-  if (policy === "substituir" && fs.existsSync(finalPath)) {
-    await fsp.rename(tempPath, finalPath);
-  } else {
-    let linkError;
-    try { await fsp.link(tempPath, finalPath); }
-    catch (error) { linkError = error; }
-    if (linkError) {
+    if (ignored) {
       await fsp.unlink(tempPath).catch(() => {});
-      if (linkError.code === "EEXIST") throw Object.assign(new Error("Arquivo mudou durante o upload"), { code: "UPLOAD_CONFLICT" });
-      throw linkError;
+      return { ignored: true, name, duplicadoDe: duplicateRelative };
     }
-    await fsp.unlink(tempPath).catch(() => {});
-  }
 
-  const finalContent = await fsp.readFile(finalPath);
-  if (!registryId) registryId = randomUUID();
-  registry.files[finalRelative] = { id: registryId, path: finalRelative };
-  await atomicWrite(registryFile, JSON.stringify(registry, null, 2));
-  return {
-    id: registryId, nome: path.basename(finalRelative), nomeFinal: path.basename(finalRelative),
-    pasta: relFolder, tamanho: finalContent.length, size: finalContent.length,
-    etag: etag(finalContent), duplicadoDe: duplicateRelative
-  };
+    if (policy === "substituir" && fs.existsSync(finalPath)) {
+      await fsp.rename(tempPath, finalPath);
+    } else {
+      let linkError;
+      try { await fsp.link(tempPath, finalPath); }
+      catch (error) { linkError = error; }
+      if (linkError) {
+        await fsp.unlink(tempPath).catch(() => {});
+        if (linkError.code === "EEXIST") throw Object.assign(new Error("Arquivo mudou durante o upload"), { code: "UPLOAD_CONFLICT" });
+        throw linkError;
+      }
+      await fsp.unlink(tempPath).catch(() => {});
+    }
+
+    const finalContent = await fsp.readFile(finalPath);
+    if (!registryId) registryId = randomUUID();
+    const finalRelativeFromDisk = path.relative(apostilasDir, finalPath).split(path.sep).join("/");
+    registry.files[finalRelativeFromDisk] = { id: registryId, path: finalRelativeFromDisk };
+    await atomicWrite(registryFile, JSON.stringify(registry, null, 2));
+    return {
+      id: registryId, nome: path.basename(finalRelativeFromDisk), nomeFinal: path.basename(finalRelativeFromDisk),
+      pasta: relFolder, tamanho: finalContent.length, size: finalContent.length,
+      etag: etag(finalContent), duplicadoDe: duplicateRelative
+    };
+  });
 }
 
 module.exports = {

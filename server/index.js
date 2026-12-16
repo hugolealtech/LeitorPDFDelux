@@ -191,6 +191,7 @@ app.post("/api/files/upload", writeLimit, async (req, res, next) => {
     const job = (async () => {
       let folderParts = [];
       try {
+        await new Promise(resolve => setTimeout(resolve, 50));
         folderParts = normalizeFolder(folder);
         const uploadApostilas = path.resolve(process.env.APOSTILAS_DIR || APOSTILAS);
         const uploadData = path.resolve(process.env.DATA_DIR || ROOT);

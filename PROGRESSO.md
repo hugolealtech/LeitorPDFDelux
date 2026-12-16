@@ -68,3 +68,12 @@
 - Verificacoes executadas:
             - `npm run test:all`: passou com Playwright desktop 1440x900 e celular 390x844.
             - E2E ampliado: upload múltiplo, soltura externa, importação das 15 disciplinas, movimento e gaveta móvel.
+
+## Fase 5 — Documentacao e entrega
+- Data: 2026-12-16
+- Resultado: README atualizado com importação apenas da chave `disciplines`, organização/movimentação, atalhos e variáveis; Docker validado ponta a ponta.
+- Verificacoes executadas:
+            - `npm run test:all`: passou em unidade e Playwright.
+            - `npm audit --omit=dev`: 0 vulnerabilidades.
+            - `docker compose up -d --build`: passou e container ficou `healthy`.
+            - Fluxo Docker real: 15 disciplinas importadas, dois PDFs enviados para DIREITO CIVIL e dois movidos para DIREITO CONSTITUCIONAL.
