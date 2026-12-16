@@ -4,6 +4,8 @@ const { randomUUID } = require("crypto");
 const { ROOT, ensureDir, atomicWrite, notebookBackup, readJson } = require("./storage");
 
 const dir = path.join(ROOT, "cadernos");
+const deletedDir = path.join(ROOT, "cadernos-removidos");
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function newNotebook(type = "livre", arquivoId = null) {
   const now = new Date().toISOString();
@@ -15,6 +17,35 @@ function newNotebook(type = "livre", arquivoId = null) {
 }
 
 async function getNotebook(id) { await ensureDir(dir); return readJson(path.join(dir, `${id}.json`), null); }
+
+async function deleteNotebook(id) {
+  if (!uuidPattern.test(String(id))) return null;
+  const notebook = await getNotebook(id);
+  if (!notebook) return null;
+  await notebookBackup(id, Buffer.from(JSON.stringify(notebook, null, 2)));
+  if (notebook.tipo === "apostila" && uuidPattern.test(String(notebook.arquivoId || ""))) {
+    await ensureDir(deletedDir);
+    await atomicWrite(path.join(deletedDir, `${notebook.arquivoId}.json`), JSON.stringify({
+      arquivoId: notebook.arquivoId,
+      removidoEm: new Date().toISOString()
+    }, null, 2));
+  }
+  await fsp.unlink(path.join(dir, `${id}.json`));
+  await rebuildSearchIndex();
+  return notebook;
+}
+
+async function linkedNotebookWasDeleted(fileId) {
+  if (!uuidPattern.test(String(fileId))) return false;
+  return !!await readJson(path.join(deletedDir, `${fileId}.json`), null);
+}
+
+async function clearLinkedNotebookDeletion(fileId) {
+  if (!uuidPattern.test(String(fileId))) return;
+  await fsp.unlink(path.join(deletedDir, `${fileId}.json`)).catch(error => {
+    if (error.code !== "ENOENT") throw error;
+  });
+}
 
 async function putNotebook(id, body) {
   await ensureDir(dir);
@@ -66,4 +97,4 @@ async function rebuildSearchIndex() {
   return index;
 }
 
-module.exports = { dir, newNotebook, getNotebook, putNotebook, listNotebooks, rebuildSearchIndex, stripHtml };
+module.exports = { dir, newNotebook, getNotebook, putNotebook, deleteNotebook, linkedNotebookWasDeleted, clearLinkedNotebookDeletion, listNotebooks, rebuildSearchIndex, stripHtml };

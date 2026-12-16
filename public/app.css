@@ -109,7 +109,7 @@ main { min-height: calc(100vh - 64px); padding: 16px; }
   background: transparent;
   color: var(--text);
   text-align: left;
-  padding: 6px 8px 6px 12px;
+  padding: 6px 8px 6px calc(12px + var(--folder-depth, 0) * 14px);
 }
 .folder-button:hover { background: #edf3fb; }
 .folder-button.active {
@@ -220,6 +220,10 @@ main { min-height: calc(100vh - 64px); padding: 16px; }
 .library-item-main strong { margin-bottom: 4px; }
 .library-item-main small { color: var(--muted); }
 .library-item a { min-height: 44px; display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 8px; padding: 0 12px; color: var(--primary); text-decoration: none; font-weight: 750; }
+.item-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:6px; }
+.item-actions button { min-height:44px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); padding:0 10px; }
+.item-actions .delete-notebook { color:var(--danger); }
+.danger-button { background:var(--danger)!important; border-color:var(--danger)!important; color:#fff!important; }
 
 .selection-bar {
   position: sticky;
@@ -278,6 +282,8 @@ dialog label { display:block; min-height:44px; line-height:44px; }
 dialog menu { display:flex; justify-content:flex-end; gap:8px; padding:8px 0 0; }
 dialog menu button { border:1px solid var(--border); border-radius:8px; background:#fff; padding:0 12px; }
 dialog menu button:last-child { background:var(--primary); border-color:var(--primary); color:#fff; }
+dialog input { width:100%; margin:4px 0 10px; }
+dialog [hidden] { display:none!important; }
 
 .mobile-folder-button { display: none; }
 .dark { --bg:#111827; --surface:#1f2937; --surface-soft:#172033; --border:#374151; --text:#f8fafc; --muted:#cbd5e1; background:var(--bg); }
@@ -288,6 +294,7 @@ dialog menu button:last-child { background:var(--primary); border-color:var(--pr
 .dark .folder-button:hover, .dark .library-item:hover { background:#263447; }
 .dark .library-item.selected { background:#1e3a5f; }
 .dark input, .dark select, .dark .detail-actions button, .dark .folder-actions button { background:#263447; color:var(--text); }
+.dark .item-actions button { background:#263447; color:var(--text); }
 
 @media (max-width: 800px) {
   body > header { height: 56px; padding: 0 12px; }

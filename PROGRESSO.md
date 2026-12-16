@@ -98,3 +98,11 @@
 - Verificacoes executadas:
             - `npm run test:all`: passou com verificações E2E do leitor em 390x844 e 3840x2160.
             - Confirmado que o painel lateral não passa de 960 px em ultrawide e que o layout não excede a altura da viewport mobile.
+
+## Pastas aninhadas e exclusao simplificada
+- Data: 2026-12-16
+- Resultado: PDFs e cadernos integrados aparecem agrupados; mover ou arrastar um PDF mantém seu vínculo por UUID. Cada PDF pode ser organizado em uma subpasta com o mesmo nome-base, e PDFs podem ser soltos em subpastas. Cadernos podem ser excluídos com confirmação simples e backup; pastas têm ação de exclusão sem digitação e só são removidas quando vazias.
+- Verificacoes executadas:
+  - `npm run test:all`: passou, 17 testes unitarios e E2E em diretorios temporarios, incluindo exclusao, backup, mover caderno integrado, criar subpasta e arrastar PDF para ela.
+  - `git diff --check` e `node -c` nos scripts alterados: passaram.
+  - E2E reserva uma porta temporaria para não colidir com uma instancia em execucao.

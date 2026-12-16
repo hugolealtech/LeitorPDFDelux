@@ -3,6 +3,7 @@ const fsp = fs.promises;
 const path = require("path");
 const { randomUUID } = require("crypto");
 const { ROOT, APOSTILAS, ensureDir, atomicWrite, etag, readJson } = require("./storage");
+const { listNotebooks } = require("./notebooks");
 
 const registryFile = path.join(ROOT, "registro.json");
 
@@ -29,8 +30,6 @@ async function loadRegistry() {
 
 async function saveRegistry(registry) { await atomicWrite(registryFile, JSON.stringify(registry, null, 2)); }
 
-async function notebookExists(id) { return fs.existsSync(path.join(ROOT, "cadernos", `${id}.json`)); }
-
 async function listFiles() {
   await ensureDir(APOSTILAS);
   const registry = await loadRegistry();
@@ -46,24 +45,35 @@ async function listFiles() {
     if (!registry.files[rel]) registry.files[rel] = { id: randomUUID(), path: rel };
   }
   await saveRegistry(registry);
+  const notebooksByFile = new Map((await listNotebooks())
+    .filter(notebook => notebook.tipo === "apostila" && notebook.arquivoId)
+    .map(notebook => [notebook.arquivoId, notebook]));
   const out = [];
   for (const [rel, full] of byRelative) {
-    const info = await fsp.stat(full);
-    const content = await fsp.readFile(full);
+    let info, content;
+    try {
+      info = await fsp.stat(full);
+      content = await fsp.readFile(full);
+    } catch (error) {
+      if (error.code === "ENOENT") continue;
+      throw error;
+    }
     const entry = registry.files[rel];
+    const notebook = notebooksByFile.get(entry.id);
     out.push({
       id: entry.id, name: path.basename(rel), folder: path.posix.dirname(rel) === "." ? "" : path.posix.dirname(rel),
       path: rel, size: info.size, mtime: info.mtime.toISOString(), etag: etag(content),
       annotated: content.toString("latin1").includes("/Subtype /Ink") || content.toString("latin1").includes("/Subtype /Highlight"),
-      hasNotebook: await notebookExists(entry.id), orphan: false
+      hasNotebook: !!notebook, notebookId: notebook?.id || null, orphan: false
     });
   }
   for (const [rel, entry] of Object.entries(registry.files)) {
     if (!byRelative.has(rel)) {
+      const notebook = notebooksByFile.get(entry.id);
       out.push({
         id: entry.id, name: path.basename(rel), folder: path.posix.dirname(rel) === "." ? "" : path.posix.dirname(rel),
         path: rel, size: 0, mtime: null, etag: null, annotated: false,
-        hasNotebook: await notebookExists(entry.id), orphan: true
+        hasNotebook: !!notebook, notebookId: notebook?.id || null, orphan: true
       });
     }
   }

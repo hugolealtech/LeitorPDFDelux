@@ -41,6 +41,10 @@ A biblioteca usa pastas à esquerda e itens à direita. Use a caixa de seleção
 
 Arquivos externos podem ser soltos sobre uma pasta ou sobre o painel da pasta ativa. Em conflito, escolha manter ambos, substituir com backup ou ignorar. Depois de mover, use **Desfazer** na mensagem por até 10 minutos.
 
+PDFs com caderno aparecem agrupados na mesma linha como **Caderno integrado**. O vínculo usa o UUID do PDF, então arrastar ou mover o PDF também mantém seu caderno na pasta de destino. Em cada PDF, **Organizar em pasta** cria uma subpasta com o nome do arquivo sem a extensão `.pdf` e move o conjunto para ela; outras apostilas também podem ser arrastadas para essa subpasta.
+
+Com uma pasta selecionada, **Nova pasta** cria uma subpasta nela. O menu de ações da pasta permite excluir sem digitar uma palavra de confirmação; por segurança, só pastas vazias podem ser excluídas. Use **Excluir caderno** na linha do caderno, com confirmação simples. Cadernos excluídos ficam em backup; se for um caderno integrado, o PDF continua disponível e o leitor oferece criar outro.
+
 Em celulares, arrastar PDFs pode variar conforme o navegador e o sistema. O menu de movimento funciona por toque e teclado. A divisória é persistida e pode ser operada pelas setas esquerda/direita.
 
 ### Permissoes no Docker

@@ -3,6 +3,7 @@ const fsp = fs.promises;
 const path = require("path");
 const crypto = require("crypto");
 const { ensureDir, atomicWrite, readJson } = require("./storage");
+const { normalizeFolder } = require("./upload");
 
 function normalizeDisciplineFolder(name) {
   let value = String(name == null ? "" : name).normalize("NFC");
@@ -123,13 +124,57 @@ async function commitImport(preview, apostilasDir, dataDir) {
   return saved.disciplinas.sort((a, b) => a.ordem - b.ordem);
 }
 
-async function createFolder(nome, apostilasDir, dataDir) {
-  const folder = normalizeDisciplineFolder(nome);
-  const full = path.resolve(apostilasDir, folder);
-  const base = await fsp.realpath(apostilasDir).catch(() => null) || apostilasDir;
-  if (!full.startsWith(base + path.sep)) throw Object.assign(new Error("Caminho de pasta invalido"), { code: "INVALID_FOLDER" });
-  await ensureDir(full);
-  return folder;
+async function createFolder(nome, apostilasDir, parent = "") {
+  const rawName = String(nome == null ? "" : nome).normalize("NFC").trim();
+  if (!rawName || rawName === "." || rawName === ".." || /[\\/]/.test(rawName) || /%2e|%2f|%5c/i.test(rawName)) {
+    throw Object.assign(new Error("Nome de pasta invalido"), { code: "INVALID_FOLDER" });
+  }
+  const parentParts = normalizeFolder(parent);
+  const folderName = normalizeDisciplineFolder(rawName);
+  const parts = normalizeFolder([...parentParts, folderName].join("/"));
+  const relative = parts.join("/");
+  const maxDepth = Number(process.env.MAX_FOLDER_DEPTH || 3);
+  if (!parts.length || parts.length > maxDepth) {
+    throw Object.assign(new Error("Profundidade da pasta invalida"), { code: "INVALID_FOLDER" });
+  }
+  const base = await fsp.realpath(apostilasDir);
+  const parentPath = path.resolve(base, ...parts.slice(0, -1));
+  const parentReal = await fsp.realpath(parentPath).catch(() => null);
+  if (!parentReal || !await realInside(parentReal, base)) {
+    throw Object.assign(new Error("Pasta pai invalida"), { code: "INVALID_FOLDER" });
+  }
+  const full = path.join(parentReal, parts.at(-1));
+  try { await fsp.mkdir(full); }
+  catch (error) {
+    if (error.code === "EEXIST") throw Object.assign(new Error("Ja existe uma pasta com esse nome"), { code: "FOLDER_EXISTS" });
+    throw error;
+  }
+  const real = await fsp.realpath(full).catch(() => null);
+  if (!real || !await realInside(real, base)) {
+    await fsp.rmdir(full).catch(() => {});
+    throw Object.assign(new Error("Caminho de pasta invalido"), { code: "INVALID_FOLDER" });
+  }
+  return relative;
+}
+
+async function listFolders(apostilasDir) {
+  await ensureDir(apostilasDir);
+  const base = await fsp.realpath(apostilasDir);
+  const folders = [];
+  async function visit(directory, prefix = "") {
+    const entries = await fsp.readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const full = path.join(directory, entry.name);
+      const real = await fsp.realpath(full).catch(() => null);
+      if (!real || !await realInside(real, base)) continue;
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+      folders.push(relative);
+      await visit(real, relative);
+    }
+  }
+  await visit(base);
+  return folders.sort((a, b) => a.localeCompare(b, "pt-BR"));
 }
 
 async function renameFolder(oldFolder, newFolderName, apostilasDir, dataDir) {
@@ -159,17 +204,21 @@ async function renameFolder(oldFolder, newFolderName, apostilasDir, dataDir) {
 }
 
 async function deleteFolder(folder, apostilasDir, dataDir) {
-  const name = normalizeDisciplineFolder(folder);
+  const parts = normalizeFolder(folder);
+  const name = parts.join("/");
+  if (!parts.length) throw Object.assign(new Error("Pasta invalida"), { code: "INVALID_FOLDER" });
   const base = await fsp.realpath(apostilasDir);
-  const full = path.resolve(apostilasDir, name);
-  if (!full.startsWith(base + path.sep)) throw Object.assign(new Error("Caminho de pasta invalido"), { code: "INVALID_FOLDER" });
-  if (!fs.existsSync(full)) throw Object.assign(new Error("Pasta nao encontrada"), { code: "FOLDER_NOT_FOUND" });
+  const full = path.resolve(base, ...parts);
+  const real = await fsp.realpath(full).catch(() => null);
+  if (!real || !await realInside(real, base)) throw Object.assign(new Error("Pasta nao encontrada"), { code: "FOLDER_NOT_FOUND" });
   if ((await fsp.readdir(full)).length) throw Object.assign(new Error("A pasta precisa estar vazia"), { code: "FOLDER_NOT_EMPTY" });
   await fsp.rmdir(full);
-  const saved = await loadDisciplines(dataDir);
-  saved.disciplinas = saved.disciplinas.filter(d => d.pasta !== name);
-  await saveDisciplines(dataDir, saved);
+  if (parts.length === 1) {
+    const saved = await loadDisciplines(dataDir);
+    saved.disciplinas = saved.disciplinas.filter(d => d.pasta !== name);
+    await saveDisciplines(dataDir, saved);
+  }
   return true;
 }
 
-module.exports = { normalizeDisciplineFolder, validateImportObject, previewImport, commitImport, createFolder, renameFolder, deleteFolder, loadDisciplines };
+module.exports = { normalizeDisciplineFolder, validateImportObject, previewImport, commitImport, createFolder, listFolders, renameFolder, deleteFolder, loadDisciplines };

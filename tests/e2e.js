@@ -1,5 +1,6 @@
 const { spawn } = require("node:child_process");
 const { chromium } = require("playwright");
+const net = require("node:net");
 const fsp = require("node:fs").promises;
 const os = require("node:os");
 const path = require("node:path");
@@ -12,9 +13,9 @@ async function main() {
   const dataDir = path.join(base, "data");
   await fsp.mkdir(apostilasDir, { recursive: true });
   await fsp.mkdir(dataDir, { recursive: true });
-  const port = 8096;
+  const port = await unusedPort();
   const server = spawn(process.execPath, ["server/index.js"], { env: { ...process.env, PORT: String(port), APOSTILAS_DIR: apostilasDir, DATA_DIR: dataDir }, stdio: "inherit" });
-  await new Promise(r => setTimeout(r, 1200));
+  await waitForServer(port, server);
   try {
     const browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -33,6 +34,11 @@ async function main() {
     await page.fill("#search", "pesquisavel");
     await page.waitForTimeout(300);
     if (!(await page.textContent("#results")).includes("Caderno E2E")) throw new Error("Busca E2E falhou");
+    await page.waitForSelector('.library-item[data-kind="notebook"]');
+    page.once("dialog", dialog => dialog.accept());
+    await page.locator('.library-item[data-kind="notebook"] .delete-notebook').click();
+    await page.waitForFunction(() => document.querySelector(".toast")?.textContent.includes("Caderno excluído"));
+    if ((await page.textContent("#libraryItems")).includes("Caderno E2E")) throw new Error("Caderno nao foi excluido da biblioteca");
 
     const pdf = await PDFDocument.create();
     pdf.addPage([300, 300]).drawText("Upload E2E");
@@ -68,6 +74,41 @@ async function main() {
     await page.selectOption("#moveDestination", "DIREITO CIVIL");
     await page.click("#moveConfirm");
     await page.waitForFunction(() => document.querySelector(".toast")?.textContent.includes("arquivos movidos"));
+    const linkedNotebook = await page.evaluate(async () => {
+      const files = await fetch("/api/files").then(r => r.json());
+      const file = files.find(item => item.name === "upload-um.pdf");
+      const notebook = await fetch(`/api/files/${file.id}/notebook`).then(r => r.json());
+      return { fileId: file.id, notebookId: notebook.id };
+    });
+    await page.click('[data-testid="criar-pasta-pdf-upload-um.pdf"]');
+    await page.waitForSelector('[data-folder="DIREITO CIVIL/upload-um"]');
+    const grouped = await page.evaluate(async () => {
+      const files = await fetch("/api/files").then(r => r.json());
+      return files.find(item => item.name === "upload-um.pdf");
+    });
+    if (!grouped.hasNotebook || grouped.notebookId !== linkedNotebook.notebookId) throw new Error("O caderno deixou de acompanhar o PDF movido");
+    const uploadDois = await page.evaluate(async () => (await fetch("/api/files").then(r => r.json())).find(item => item.name === "upload-dois.pdf").id);
+    await page.evaluate(() => document.querySelector(".toast")?.remove());
+    await page.locator(`[data-id="${uploadDois}"]`).dragTo(page.locator('[data-folder="DIREITO CIVIL/upload-um"]'));
+    await page.waitForFunction(() => document.querySelector(".toast")?.textContent.includes("arquivos movidos"));
+    const dragged = await page.evaluate(async () => (await fetch("/api/files").then(r => r.json())).find(item => item.name === "upload-dois.pdf"));
+    if (dragged.folder !== "DIREITO CIVIL/upload-um") throw new Error("Arraste para subpasta nao moveu o PDF");
+    await page.locator('[data-folder="DIREITO CIVIL/upload-um"]').click();
+    page.once("dialog", dialog => dialog.accept("pasta-vazia"));
+    await page.click("#newFolderButton");
+    await page.waitForFunction(() => document.querySelector("#folders")?.textContent.includes("pasta-vazia"));
+    const emptyFolder = page.locator('[data-folder="DIREITO CIVIL/upload-um/pasta-vazia"]');
+    await emptyFolder.locator("xpath=../..").locator(".folder-menu").click();
+    await page.click("#folderDeleteButton");
+    await page.waitForFunction(async () => !(await fetch("/api/folders").then(r => r.json())).includes("DIREITO CIVIL/upload-um/pasta-vazia"));
+    page.once("dialog", dialog => dialog.accept());
+    await page.locator('[data-testid="excluir-caderno-upload-um.pdf"]').click();
+    await page.waitForFunction(async () => {
+      const files = await fetch("/api/files").then(r => r.json());
+      return !files.find(item => item.name === "upload-um.pdf").hasNotebook;
+    });
+    const notebookBackups = await fsp.readdir(path.join(dataDir, "cadernos-backups", linkedNotebook.notebookId));
+    if (!notebookBackups.length) throw new Error("A exclusao do caderno nao criou backup");
 
     await page.focus("#librarySplitter");
     await page.keyboard.press("ArrowRight");
@@ -85,6 +126,11 @@ async function main() {
       await page.goto(`http://127.0.0.1:${port}/leitor.html?id=${readerId}`,{waitUntil:"networkidle"});
       const readerCss=await page.evaluate(()=>({layout:getComputedStyle(document.querySelector(".reader-layout")).display,notebook:getComputedStyle(document.querySelector(".notebook-pane")).backgroundColor,bottom:document.querySelector(".reader-layout").getBoundingClientRect().bottom,height:innerHeight}));
       if(readerCss.layout!=="flex"||readerCss.notebook==="rgba(0, 0, 0, 0)"||readerCss.bottom>readerCss.height+1)throw new Error("CSS ou altura do leitor incorretos no celular");
+      await page.waitForSelector("#notebookEmpty:not([hidden])");
+      await page.click("#createNotebook");
+      await page.waitForFunction(() => document.querySelector("#notebook")?.src.includes("/caderno.html?id="));
+      await page.waitForFunction(() => document.querySelector("#notebookEmpty")?.hidden);
+      if (await page.locator("#notebookEmpty").isVisible()) throw new Error("Novo caderno nao foi aberto");
       await page.setViewportSize({width:3840,height:2160});
       const wide=await page.evaluate(()=>({notebook:document.querySelector(".notebook-pane").getBoundingClientRect().width,viewport:innerWidth,layout:document.querySelector(".reader-layout").getBoundingClientRect().width}));
       if(wide.layout<3800||wide.notebook>961)throw new Error("O leitor nao limitou o painel em monitor ultrawide");
@@ -95,4 +141,25 @@ async function main() {
     await fsp.rm(base, { recursive: true, force: true });
   }
   console.log("E2E basico e upload passaram");
+}
+
+async function unusedPort() {
+  const listener = net.createServer();
+  await new Promise((resolve, reject) => listener.once("error", reject).listen(0, "127.0.0.1", resolve));
+  const { port } = listener.address();
+  await new Promise((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+async function waitForServer(port, server) {
+  let lastError;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if (server.exitCode !== null) throw new Error(`Servidor E2E terminou com codigo ${server.exitCode}`);
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/health`);
+      if (response.ok) return;
+    } catch (error) { lastError = error; }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error(`Servidor E2E nao iniciou no prazo esperado${lastError ? `: ${lastError.message}` : ""}`);
 }

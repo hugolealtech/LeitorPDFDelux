@@ -69,6 +69,19 @@
     <select id="movePolicy" data-testid="politica-mover"><option value="manter ambos">Manter ambos</option><option value="substituir">Substituir</option><option value="ignorar">Ignorar</option></select>
     <menu><button id="moveCancel" type="button">Cancelar</button><button id="moveConfirm" data-testid="confirmar-mover" type="button">Mover</button></menu>
   </dialog>
+  <dialog id="folderDialog" data-testid="dialogo-pasta" aria-labelledby="folderDialogTitle">
+    <h2 id="folderDialogTitle"></h2>
+    <div id="folderRenameArea">
+      <label for="folderRenameInput">Nome da pasta</label>
+      <input id="folderRenameInput" data-testid="nome-renomear-pasta" maxlength="120">
+      <button id="folderRenameConfirm" data-testid="confirmar-renomear-pasta" type="button">Renomear</button>
+    </div>
+    <p id="folderDeleteMessage"></p>
+    <menu>
+      <button id="folderDialogCancel" data-testid="cancelar-pasta" type="button">Fechar</button>
+      <button id="folderDeleteButton" data-testid="excluir-pasta" class="danger-button" type="button">Excluir pasta vazia</button>
+    </menu>
+  </dialog>
   <script src="/app.js?v=20261216"></script>
 </body>
 </html>

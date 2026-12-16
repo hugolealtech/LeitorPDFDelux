@@ -11,7 +11,7 @@ const Busboy = require("busboy");
 
 const { ROOT, APOSTILAS, EXPORTACAO, ensureDir, atomicWrite, copyBackup, etag, readJson } = require("./storage");
 const { listFiles, findFile, loadRegistry, saveRegistry, safeRelative } = require("./files");
-const { newNotebook, getNotebook, putNotebook, listNotebooks, rebuildSearchIndex, stripHtml } = require("./notebooks");
+const { newNotebook, getNotebook, putNotebook, deleteNotebook, linkedNotebookWasDeleted, clearLinkedNotebookDeletion, listNotebooks, rebuildSearchIndex, stripHtml } = require("./notebooks");
 const { normalizeFolder, processUploadedFile } = require("./upload");
 const disciplines = require("./disciplines");
 const fileMoves = require("./moves");
@@ -96,9 +96,7 @@ app.post("/api/disciplines/import/commit", writeLimit, async (req, res, next) =>
 app.get("/api/folders", async (req, res, next) => {
   try {
     const apostilasDir = path.resolve(process.env.APOSTILAS_DIR || APOSTILAS);
-    await ensureDir(apostilasDir);
-    const entries = await fsp.readdir(apostilasDir, { withFileTypes: true }).catch(() => []);
-    res.json(entries.filter(entry => entry.isDirectory()).map(entry => entry.name).sort((a, b) => a.localeCompare(b, "pt-BR")));
+    res.json(await disciplines.listFolders(apostilasDir));
   } catch (error) { next(error); }
 });
 
@@ -106,9 +104,8 @@ app.post("/api/folders", writeLimit, async (req, res, next) => {
   if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
   try {
     const apostilasDir = path.resolve(process.env.APOSTILAS_DIR || APOSTILAS);
-    const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
     await ensureDir(apostilasDir);
-    const folder = await disciplines.createFolder(req.body?.nome, apostilasDir, dataDir);
+    const folder = await disciplines.createFolder(req.body?.nome, apostilasDir, req.body?.parent || "");
     res.status(201).json({ nome: folder });
   } catch (e) { if (e.code) return error(res, 400, e.code, e.message); next(e); }
 });
@@ -129,6 +126,16 @@ app.delete("/api/folders/:folder", writeLimit, async (req, res, next) => {
     const apostilasDir = path.resolve(process.env.APOSTILAS_DIR || APOSTILAS);
     const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
     await disciplines.deleteFolder(req.params.folder, apostilasDir, dataDir);
+    res.status(204).end();
+  } catch (e) { if (e.code) return error(res, 400, e.code, e.message); next(e); }
+});
+
+app.delete("/api/folders", writeLimit, async (req, res, next) => {
+  if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
+  try {
+    const apostilasDir = path.resolve(process.env.APOSTILAS_DIR || APOSTILAS);
+    const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
+    await disciplines.deleteFolder(req.body?.pasta, apostilasDir, dataDir);
     res.status(204).end();
   } catch (e) { if (e.code) return error(res, 400, e.code, e.message); next(e); }
 });
@@ -335,10 +342,10 @@ app.post("/api/notebooks/move", writeLimit, async (req, res, next) => {
 });
 
 app.delete("/api/notebooks/:id", writeLimit, async (req, res, next) => {
+  if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
   try {
-    const file = path.join(ROOT, "cadernos", `${req.params.id}.json`);
-    await fsp.unlink(file).catch(() => {});
-    await rebuildSearchIndex();
+    const deleted = await deleteNotebook(req.params.id);
+    if (!deleted) return error(res, 404, "NOTEBOOK_NOT_FOUND", "Caderno nao encontrado");
     res.status(204).end();
   } catch (e) { next(e); }
 });
@@ -373,18 +380,26 @@ app.get("/api/files/:id/notebook", async (req, res, next) => {
   try {
     const found = await findFile(req.params.id);
     if (!found) return error(res, 404, "FILE_NOT_FOUND", "Apostila nao encontrada");
-    const registry = await loadRegistry();
-    const entry = Object.values(registry.files).find(item => item.id === req.params.id);
-    let notebook = null;
-    if (entry) {
-      const names = await fsp.readdir(path.join(ROOT, "cadernos")).catch(() => []);
-      for (const name of names) {
-        const item = await readJson(path.join(ROOT, "cadernos", name), null);
-        if (item?.tipo === "apostila" && item.arquivoId === req.params.id) { notebook = item; break; }
-      }
-    }
-    if (!notebook) notebook = await putNotebook(newNotebook("apostila", req.params.id).id, newNotebook("apostila", req.params.id));
-    res.json(notebook);
+    const notebook = (await listNotebooks()).find(item => item.tipo === "apostila" && item.arquivoId === req.params.id);
+    if (notebook) return res.json(notebook);
+    if (await linkedNotebookWasDeleted(req.params.id)) return error(res, 404, "NOTEBOOK_DELETED", "O caderno desta apostila foi excluido");
+    const created = newNotebook("apostila", req.params.id);
+    await putNotebook(created.id, created);
+    res.json(created);
+  } catch (e) { next(e); }
+});
+
+app.post("/api/files/:id/notebook", writeLimit, async (req, res, next) => {
+  if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
+  try {
+    const found = await findFile(req.params.id);
+    if (!found) return error(res, 404, "FILE_NOT_FOUND", "Apostila nao encontrada");
+    const existing = (await listNotebooks()).find(item => item.tipo === "apostila" && item.arquivoId === req.params.id);
+    if (existing) return res.json(existing);
+    await clearLinkedNotebookDeletion(req.params.id);
+    const created = newNotebook("apostila", req.params.id);
+    await putNotebook(created.id, created);
+    res.status(201).json(created);
   } catch (e) { next(e); }
 });
 
@@ -447,10 +462,10 @@ app.use(express.static(path.join(__dirname, "..", "public"), {
     if (/\.(html|css|js)$/.test(file)) res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
   }
 }));
-app.use((error, req, res, next) => {
-  const status = error.status || (error.type === "entity.too.large" ? 413 : 500);
-  if (status >= 500) console.error(JSON.stringify({ level: "error", message: error.message }));
-  error(status === 413 ? res : res, status, error.code || "INTERNAL_ERROR", status >= 500 ? "Erro interno" : error.message);
+app.use((err, req, res, next) => {
+  const status = err.status || (err.type === "entity.too.large" ? 413 : 500);
+  if (status >= 500) console.error(JSON.stringify({ level: "error", message: err.message }));
+  error(res, status, err.code || "INTERNAL_ERROR", status >= 500 ? "Erro interno" : err.message);
 });
 
 ensureDir(APOSTILAS).then(() => ensureDir(ROOT)).then(() => rebuildSearchIndex()).then(() => {

@@ -71,3 +71,27 @@ test("renomear pasta atualiza disciplina e registro de UUID", async t => {
   assert.equal(registry.files["Direito Civil/apostila.pdf"].id, "uuid-pdf");
   assert.ok(fs.existsSync(path.join(dirs.apostilasDir, "Direito Civil", "apostila.pdf")));
 });
+
+test("pastas aninhadas podem ser listadas e excluidas sem apagar conteudo", async t => {
+  const dirs = await tempDirs(t);
+  await fsp.mkdir(path.join(dirs.apostilasDir, "Civil"));
+  const nested = await disciplines.createFolder("Apostila de contratos", dirs.apostilasDir, "Civil");
+  assert.equal(nested, "Civil/Apostila de contratos");
+  assert.deepEqual(await disciplines.listFolders(dirs.apostilasDir), ["Civil", "Civil/Apostila de contratos"]);
+  await assert.rejects(
+    disciplines.createFolder("Apostila de contratos", dirs.apostilasDir, "Civil"),
+    error => error.code === "FOLDER_EXISTS"
+  );
+  await fsp.writeFile(path.join(dirs.apostilasDir, nested, "material.pdf"), "%PDF-test");
+  await assert.rejects(
+    disciplines.deleteFolder(nested, dirs.apostilasDir, dirs.dataDir),
+    error => error.code === "FOLDER_NOT_EMPTY"
+  );
+  await fsp.unlink(path.join(dirs.apostilasDir, nested, "material.pdf"));
+  await disciplines.deleteFolder(nested, dirs.apostilasDir, dirs.dataDir);
+  assert.deepEqual(await disciplines.listFolders(dirs.apostilasDir), ["Civil"]);
+  await assert.rejects(
+    disciplines.createFolder("fora", dirs.apostilasDir, "../fora"),
+    error => error.code === "INVALID_FOLDER"
+  );
+});
