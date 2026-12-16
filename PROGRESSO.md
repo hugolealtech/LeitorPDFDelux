@@ -17,3 +17,10 @@
   - `docker compose up -d --build`: passou apos adicionar `pdf-lib` como dependencia runtime.
   - `docker compose ps`: container `healthy`.
   - `npm audit --omit=dev`: 0 vulnerabilidades.
+
+  ## Fase 1 — API de upload
+  - Data: 2026-12-16
+  - Resultado: criado `POST /api/files/upload` com Busboy, streaming, limite por arquivo, validação de assinatura/PDF.js, pasta sanitizada, UUID, ETag, duplicata, conflitos e fsync/link/rename.
+  - Verificacoes executadas:
+    - `npm test`: passou, 8 testes incluindo upload múltiplo multipart em diretório temporário isolado.
+    - Diretórios temporários usados em todos os testes novos; nenhum teste escreveu em `./data` ou `./apostilas`.

@@ -10,6 +10,9 @@ services:
       AUTH_TOKEN: "${AUTH_TOKEN:-}"
       MAX_PDF_SIZE_MB: "${MAX_PDF_SIZE_MB:-200}"
       BACKUP_RETENTION: "${BACKUP_RETENTION:-10}"
+      MAX_UPLOAD_FILES: "${MAX_UPLOAD_FILES:-20}"
+      MAX_FOLDER_DEPTH: "${MAX_FOLDER_DEPTH:-3}"
+      MIN_FREE_DISK_MB: "${MIN_FREE_DISK_MB:-100}"
     ports:
       - "${PORT:-8096}:${PORT:-8096}"
     volumes:

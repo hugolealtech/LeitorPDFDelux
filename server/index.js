@@ -7,10 +7,12 @@ const path = require("path");
 const { PDFDocument } = require("pdf-lib");
 const JSZip = require("jszip");
 const TurndownService = require("turndown");
+const Busboy = require("busboy");
 
 const { ROOT, APOSTILAS, EXPORTACAO, ensureDir, atomicWrite, copyBackup, etag, readJson } = require("./storage");
 const { listFiles, findFile, loadRegistry, saveRegistry, safeRelative } = require("./files");
 const { newNotebook, getNotebook, putNotebook, listNotebooks, rebuildSearchIndex, stripHtml } = require("./notebooks");
+const { normalizeFolder, processUploadedFile } = require("./upload");
 
 const app = express();
 const port = Number(process.env.PORT || 8096);
@@ -45,6 +47,61 @@ app.use("/vendor", express.static(path.join(__dirname, "..", "public", "vendor")
 
 app.get("/api/files", async (req, res, next) => {
   try { res.json(await listFiles()); } catch (e) { next(e); }
+});
+
+app.post("/api/files/upload", writeLimit, async (req, res, next) => {
+  if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
+  if (!req.headers["content-type"]?.startsWith("multipart/form-data")) return error(res, 400, "INVALID_MULTIPART", "Envie os arquivos como multipart/form-data");
+  const parser = Busboy({ headers: req.headers, limits: { files: Number(process.env.MAX_UPLOAD_FILES || 20), fileSize: Number(process.env.MAX_PDF_SIZE_MB || 200) * 1024 * 1024 } });
+  let folder = "";
+  let policy = "manter ambos";
+  let fileCount = 0;
+  const jobs = [];
+  const results = [];
+  parser.on("field", (name, value) => {
+    if (name === "pasta") folder = value;
+    if (name === "conflito") {
+      const allowed = new Set(["manter ambos", "substituir", "ignorar"]);
+      if (allowed.has(String(value).toLowerCase())) policy = String(value).toLowerCase();
+    }
+  });
+  parser.on("file", (fieldName, fileStream, info) => {
+    fileCount++;
+    if (fieldName !== "files" && fieldName !== "file") { fileStream.resume(); jobs.push(Promise.resolve({ sucesso: false, codigo: "INVALID_FIELD", mensagem: "Campo de arquivo invalido" })); return; }
+    if (fileCount > Number(process.env.MAX_UPLOAD_FILES || 20)) { fileStream.resume(); jobs.push(Promise.resolve({ sucesso: false, codigo: "TOO_MANY_FILES", mensagem: "Quantidade de arquivos excede o limite" })); return; }
+    const job = (async () => {
+      let folderParts = [];
+      try {
+        folderParts = normalizeFolder(folder);
+        const uploadApostilas = path.resolve(process.env.APOSTILAS_DIR || APOSTILAS);
+        const uploadData = path.resolve(process.env.DATA_DIR || ROOT);
+        const result = await processUploadedFile({
+          fileStream,
+          originalName: info.filename,
+          apostilasDir: uploadApostilas,
+          dataDir: uploadData,
+          folderParts,
+          policy,
+          limitBytes: Number(process.env.MAX_PDF_SIZE_MB || 200) * 1024 * 1024,
+          minimumFreeBytes: Number(process.env.MIN_FREE_DISK_MB || 100) * 1024 * 1024
+        });
+        console.log(JSON.stringify({ level: "info", event: "upload", nomeFinal: result.nomeFinal, tamanho: result.tamanho, resultado: result.ignored ? "ignorado" : "sucesso" }));
+        return { sucesso: !result.ignored, ignored: result.ignored, codigo: result.ignored ? "IGNORADO" : undefined, mensagem: result.ignored ? "Arquivo ignorado" : "Arquivo enviado", ...result };
+      } catch (error) {
+        console.log(JSON.stringify({ level: "warn", event: "upload", nomeFinal: info.filename, tamanho: null, resultado: "erro", codigo: error.code }));
+        return { sucesso: false, codigo: error.code || "UPLOAD_ERROR", mensagem: error.code === "PDF_PROTECTED" ? error.message : (error.message || "Falha no upload") };
+      }
+    })();
+    jobs.push(job);
+  });
+  parser.on("error", error => next(error));
+  parser.on("close", async () => {
+    try {
+      const items = await Promise.all(jobs);
+      res.json({ enviados: items.filter(item => item.sucesso).length, ignorados: items.filter(item => item.ignored).length, comErro: items.filter(item => !item.sucesso && !item.ignored).length, arquivos: items });
+    } catch (error) { next(error); }
+  });
+  req.pipe(parser);
 });
 
 app.get("/api/files/:id/content", async (req, res, next) => {
@@ -254,5 +311,7 @@ app.use((error, req, res, next) => {
 });
 
 ensureDir(APOSTILAS).then(() => ensureDir(ROOT)).then(() => rebuildSearchIndex()).then(() => {
-  app.listen(port, "0.0.0.0", () => console.log(JSON.stringify({ level: "info", message: "Leitor de Apostilas iniciado", port })));
+  if (require.main === module) app.listen(port, "0.0.0.0", () => console.log(JSON.stringify({ level: "info", message: "Leitor de Apostilas iniciado", port })));
 });
+
+module.exports = { app, port };
