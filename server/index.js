@@ -13,6 +13,7 @@ const { ROOT, APOSTILAS, EXPORTACAO, ensureDir, atomicWrite, copyBackup, etag, r
 const { listFiles, findFile, loadRegistry, saveRegistry, safeRelative } = require("./files");
 const { newNotebook, getNotebook, putNotebook, listNotebooks, rebuildSearchIndex, stripHtml } = require("./notebooks");
 const { normalizeFolder, processUploadedFile } = require("./upload");
+const disciplines = require("./disciplines");
 
 const app = express();
 const port = Number(process.env.PORT || 8096);
@@ -42,6 +43,94 @@ app.get("/api/config", (req, res) => res.json({
   maxFolderDepth: Number(process.env.MAX_FOLDER_DEPTH || 3),
   uploadConcurrency: Number(process.env.UPLOAD_CONCURRENCY || 2)
 }));
+
+app.get("/api/disciplines", async (req, res, next) => {
+  try {
+    const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
+    const saved = await disciplines.loadDisciplines(dataDir);
+    res.json(saved.disciplinas || []);
+  } catch (error) { next(error); }
+});
+
+app.post("/api/disciplines/import/preview", writeLimit, async (req, res, next) => {
+  if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
+  const limit = Number(process.env.MAX_IMPORT_JSON_MB || 25) * 1024 * 1024;
+  const parser = Busboy({ headers: req.headers, limits: { files: 1, fileSize: limit } });
+  let jsonBuffer = Buffer.alloc(0);
+  let tooLarge = false;
+  parser.on("file", (field, stream) => {
+    const chunks = [];
+    stream.on("data", chunk => chunks.push(chunk));
+    stream.on("limit", () => { tooLarge = true; });
+    stream.on("end", () => { jsonBuffer = Buffer.concat(chunks); });
+  });
+  parser.on("close", async () => {
+    try {
+      if (tooLarge || jsonBuffer.length > limit) return error(res, 413, "IMPORT_TOO_LARGE", "O arquivo JSON excede o limite");
+      let parsed;
+      try { parsed = JSON.parse(jsonBuffer.toString("utf8")); }
+      catch (e) { return error(res, 400, "INVALID_IMPORT_JSON", "JSON invalido"); }
+      const imported = disciplines.validateImportObject(parsed);
+      const apostilasDir = path.resolve(process.env.APOSTILAS_DIR || APOSTILAS);
+      const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
+      const preview = await disciplines.previewImport(imported, apostilasDir, dataDir);
+      res.json({ disciplinas: preview });
+    } catch (e) { if (e.code) return error(res, 400, e.code, e.message); next(e); }
+  });
+  req.pipe(parser);
+});
+
+app.post("/api/disciplines/import/commit", writeLimit, async (req, res, next) => {
+  if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
+  try {
+    const apostilasDir = path.resolve(process.env.APOSTILAS_DIR || APOSTILAS);
+    const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
+    const preview = Array.isArray(req.body?.disciplinas) ? req.body.disciplinas : [];
+    if (!preview.length) return error(res, 400, "INVALID_SELECTION", "Nenhuma disciplina selecionada");
+    const committed = await disciplines.commitImport(preview, apostilasDir, dataDir);
+    res.json({ disciplinas: committed });
+  } catch (e) { if (e.code) return error(res, 400, e.code, e.message); next(e); }
+});
+
+app.get("/api/folders", async (req, res, next) => {
+  try {
+    const apostilasDir = path.resolve(process.env.APOSTILAS_DIR || APOSTILAS);
+    await ensureDir(apostilasDir);
+    const entries = await fsp.readdir(apostilasDir, { withFileTypes: true }).catch(() => []);
+    res.json(entries.filter(entry => entry.isDirectory()).map(entry => entry.name).sort((a, b) => a.localeCompare(b, "pt-BR")));
+  } catch (error) { next(error); }
+});
+
+app.post("/api/folders", writeLimit, async (req, res, next) => {
+  if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
+  try {
+    const apostilasDir = path.resolve(process.env.APOSTILAS_DIR || APOSTILAS);
+    const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
+    await ensureDir(apostilasDir);
+    const folder = await disciplines.createFolder(req.body?.nome, apostilasDir, dataDir);
+    res.status(201).json({ nome: folder });
+  } catch (e) { if (e.code) return error(res, 400, e.code, e.message); next(e); }
+});
+
+app.patch("/api/folders/:folder", writeLimit, async (req, res, next) => {
+  if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
+  try {
+    const apostilasDir = path.resolve(process.env.APOSTILAS_DIR || APOSTILAS);
+    const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
+    const folder = await disciplines.renameFolder(req.params.folder, req.body?.nome, apostilasDir, dataDir);
+    res.json({ nome: folder });
+  } catch (e) { if (e.code) return error(res, 400, e.code, e.message); next(e); }
+});
+
+app.delete("/api/folders/:folder", writeLimit, async (req, res, next) => {
+  if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
+  try {
+    const apostilasDir = path.resolve(process.env.APOSTILAS_DIR || APOSTILAS);
+    const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
+    await disciplines.deleteFolder(req.params.folder, apostilasDir, dataDir);
+    res.status(204).end();
+  } catch (e) { if (e.code) return error(res, 400, e.code, e.message); next(e); }
+});
 
 app.use("/pdfjs", express.static(path.join(__dirname, "..", "public", "pdfjs"), {
   setHeaders(res, file) {

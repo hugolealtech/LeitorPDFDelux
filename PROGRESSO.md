@@ -42,3 +42,9 @@
         - `docker compose up -d --build`: passou.
         - `/health`: HTTP 200 e container `healthy`.
         - POST multipart real no container: sucesso com 1 arquivo, UUID, ETag e resposta individual.
+
+        ## Fase 1 — Modelo de pastas e importacao
+        - Data: 2026-12-16
+        - Resultado: criado o modelo `disciplinas.json`, prévia multipart, confirmação idempotente, normalização segura e CRUD de pastas.
+        - Verificacoes executadas:
+          - `npm test`: passou, incluindo fixture com 15 disciplinas, repetição, pasta preexistente, nome malicioso e renomeação de PDF vinculado por UUID.

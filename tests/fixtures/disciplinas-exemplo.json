@@ -1,0 +1,19 @@
+{
+  "disciplines": [
+    {"id":"d_1","name":"DIREITO PROCESSUAL CIVIL","color":"#2563eb","weight":1},
+    {"id":"d_2","name":"DIREITO CIVIL","color":"#dc2626","weight":1},
+    {"id":"d_3","name":"DIREITO PENAL E LEGISLACAO PENAL ESPECIAL","color":"#7c3aed","weight":1},
+    {"id":"d_4","name":"DIREITO PROCESSUAL PENAL","color":"#ca8a04","weight":1},
+    {"id":"d_5","name":"DIREITO CONSTITUCIONAL","color":"#16a34a","weight":1},
+    {"id":"d_6","name":"DIREITO ELEITORAL","color":"#0891b2","weight":1},
+    {"id":"d_7","name":"DIREITO EMPRESARIAL","color":"#ea580c","weight":1},
+    {"id":"d_8","name":"DIREITO TRIBUTARIO","color":"#db2777","weight":1},
+    {"id":"d_9","name":"DIREITO ADMINISTRATIVO","color":"#4f46e5","weight":1},
+    {"id":"d_10","name":"DIREITOS DIFUSOS E COLETIVOS","color":"#65a30d","weight":1},
+    {"id":"d_11","name":"TUTELA DO PATRIMONIO PUBLICO","color":"#0d9488","weight":1},
+    {"id":"d_12","name":"DIREITO  AMBIENTAL","color":"#059669","weight":1},
+    {"id":"d_13","name":"DIREITO DO CONSUMIDOR","color":"#9333ea","weight":1},
+    {"id":"d_14","name":"DIREITO DA CRIANCÇA E DO ADOLESCENTE","color":"#be123c","weight":1},
+    {"id":"d_15","name":"OUTROS DIREITOS DIFUSOS E COLETIVOS","color":"#64748b","weight":1}
+  ]
+}
