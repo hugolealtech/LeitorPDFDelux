@@ -107,3 +107,12 @@
   - `git diff --check` e `node -c` nos scripts alterados: passaram.
   - E2E reserva uma porta temporaria para não colidir com uma instancia em execucao.
   - `docker compose up -d --build`: passou; container ficou `healthy`, `/health` retornou `{"status":"ok"}` e os assets atualizados foram servidos na porta 8096.
+
+## Exclusao de PDFs, arvore de pastas e Caderno 2.0
+- Data: 2026-12-16
+- Resultado: adicionada a exclusao de PDF com backup e exclusao conjunta do caderno integrado; a biblioteca apresenta pastas aninhadas como arvore expansivel; o editor de cadernos oferece cores, marca-texto, marcadores de pagina e exclusao individual de paginas. Atualizado o README.
+- Verificacoes executadas:
+  - `node -c public/notebook.js && node -c public/app.js && node -c server/index.js && node -c tests/e2e.js`: passou.
+  - `git diff --check`: passou.
+  - `npm run test:all`: passou, 17 testes unitarios e E2E isolado. O E2E verificou arvore aninhada, recursos de caderno após recarregar, exclusao de PDF+caderno e backups em diretorios temporarios.
+  - `docker compose up -d --build`: passou; container ficou `healthy` e `http://localhost:8096/health` retornou `{"status":"ok"}`. HTML e CSS atualizados confirmados pela porta 8096.

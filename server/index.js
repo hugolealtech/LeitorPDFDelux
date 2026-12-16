@@ -152,6 +152,42 @@ app.get("/api/files", async (req, res, next) => {
   try { res.json(await listFiles()); } catch (e) { next(e); }
 });
 
+app.delete("/api/files/:id", writeLimit, async (req, res, next) => {
+  if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
+  let found, linkedNotebook, content;
+  const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
+  try {
+    found = await findFile(req.params.id);
+    if (!found) return error(res, 404, "FILE_NOT_FOUND", "Apostila nao encontrada");
+    content = await fsp.readFile(found.full);
+    linkedNotebook = (await listNotebooks()).find(item => item.tipo === "apostila" && item.arquivoId === req.params.id) || null;
+    await copyBackup(dataDir, req.params.id, content);
+    if (linkedNotebook && !await deleteNotebook(linkedNotebook.id)) {
+      return error(res, 409, "NOTEBOOK_CONFLICT", "O caderno vinculado mudou durante a exclusao");
+    }
+    await fsp.unlink(found.full);
+    const registry = await loadRegistry();
+    for (const [relative, entry] of Object.entries(registry.files)) {
+      if (entry.id === req.params.id) delete registry.files[relative];
+    }
+    await saveRegistry(registry);
+    console.log(JSON.stringify({ level: "info", event: "file_delete", id: req.params.id, nome: path.basename(found.rel), tamanho: content.length, resultado: "sucesso" }));
+    return res.status(204).end();
+  } catch (failure) {
+    try {
+      if (found && content && !fs.existsSync(found.full)) await atomicWrite(found.full, content);
+      if (linkedNotebook && !await getNotebook(linkedNotebook.id)) {
+        await clearLinkedNotebookDeletion(req.params.id);
+        await putNotebook(linkedNotebook.id, linkedNotebook);
+      }
+    } catch (restoreError) {
+      console.error(JSON.stringify({ level: "error", event: "file_delete_restore", id: req.params.id, message: restoreError.message }));
+      return next(new AggregateError([failure, restoreError], "Falha ao excluir e restaurar PDF"));
+    }
+    next(failure);
+  }
+});
+
 app.post("/api/files/move", writeLimit, async (req, res, next) => {
   if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
   try {

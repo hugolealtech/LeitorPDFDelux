@@ -96,10 +96,26 @@ main { min-height: calc(100vh - 64px); padding: 16px; }
 }
 .folder-actions button:first-child { background: var(--primary); border-color: var(--primary); color: #fff; }
 
-.folder-row { border-bottom: 1px solid rgba(223, 230, 239, .75); }
-.folder-row-main { display: flex; align-items: center; min-height: 52px; }
+.folder-tree-root, .folder-children { list-style:none; margin:0; padding:0; }
+.folder-children { margin-left:12px; padding-left:7px; border-left:1px solid var(--border); }
+.folder-row { display:flex; align-items:center; gap:4px; min-height:52px; padding-right:4px; border-bottom:1px solid rgba(223,230,239,.75); }
+.folder-expand, .folder-expand-placeholder {
+  width:36px;
+  min-width:36px;
+  height:44px;
+  display:grid;
+  place-items:center;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:var(--muted);
+  font-size:18px;
+}
+.folder-expand:hover { background:#e5edf7; color:var(--text); }
 .folder-button {
-  width: 100%;
+  width:auto;
+  min-width:0;
+  flex:1;
   min-height: 52px;
   display: flex;
   align-items: center;
@@ -109,7 +125,7 @@ main { min-height: calc(100vh - 64px); padding: 16px; }
   background: transparent;
   color: var(--text);
   text-align: left;
-  padding: 6px 8px 6px calc(12px + var(--folder-depth, 0) * 14px);
+  padding:6px 8px;
 }
 .folder-button:hover { background: #edf3fb; }
 .folder-button.active {
@@ -223,6 +239,7 @@ main { min-height: calc(100vh - 64px); padding: 16px; }
 .item-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:6px; }
 .item-actions button { min-height:44px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); padding:0 10px; }
 .item-actions .delete-notebook { color:var(--danger); }
+.item-actions .delete-pdf { color:var(--danger); }
 .danger-button { background:var(--danger)!important; border-color:var(--danger)!important; color:#fff!important; }
 
 .selection-bar {

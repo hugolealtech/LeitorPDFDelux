@@ -1,62 +1,389 @@
-let notebook, currentPage, timer, saving=false;
-const params=new URLSearchParams(location.search);
-const id=params.get("id");
-const editor=document.getElementById("editor"),tabs=document.getElementById("tabs"),statusEl=document.getElementById("status");
+let notebook, currentPage, timer, saving = false, savePending = false, savedRange = null;
+const params = new URLSearchParams(location.search);
+const id = params.get("id");
+const editor = document.getElementById("editor");
+const tabs = document.getElementById("tabs");
+const statusEl = document.getElementById("status");
+const allowedTags = ["b", "strong", "i", "em", "u", "h1", "h2", "h3", "p", "div", "br", "ul", "ol", "li", "span", "blockquote", "a", "mark", "canvas"];
+const allowedAttributes = ["href", "style", "data-page", "class"];
 
-async function api(path,options={}){const r=await fetch(path,options);if(!r.ok){const b=await r.json().catch(()=>({message:"Erro"}));throw b}return r.status===204?null:r.json()}
-async function load(){notebook=await api("/api/notebooks/"+encodeURIComponent(id));const wanted=params.get("page");currentPage=notebook.paginas.find(p=>p.id===wanted)||notebook.paginas[0]||createPage();render()}
-function createPage(){const p={id:crypto.randomUUID(),titulo:"Pagina "+(notebook.paginas.length+1),html:"",quadros:{}};notebook.paginas.push(p);return p}
-function render(){
- document.getElementById("title").value=notebook.titulo;
- tabs.innerHTML=notebook.paginas.map(p=>`<button class="tab ${p===currentPage?"active":""}" data-page="${p.id}" title="Duplo clique para renomear">${escapeHtml(p.titulo)}</button>`).join("")+(notebook.paginas.length>1?'<button id="deletePage">Excluir pagina</button>':"");
- editor.innerHTML=DOMPurify.sanitize(currentPage.html||"",{ALLOWED_TAGS:["b","strong","i","em","u","h1","h2","h3","p","div","br","ul","ol","li","span","blockquote","a","mark","canvas"],ALLOWED_ATTR:["href","style","data-page","class"]});
- Object.entries(currentPage.quadros||{}).forEach(([qid,q])=>insertCanvas(qid,q));
+async function api(url, options = {}) {
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({ message: "Erro na operação" }));
+    const error = new Error(body.message || "Erro na operação");
+    error.code = body.code;
+    throw error;
+  }
+  return response.status === 204 ? null : response.json();
 }
-function escapeHtml(s){const e=document.createElement("span");e.textContent=s||"";return e.innerHTML}
-function schedule(){clearTimeout(timer);statusEl.textContent="Salvando...";currentPage.html=DOMPurify.sanitize(editor.innerHTML,{ALLOWED_TAGS:["b","strong","i","em","u","h1","h2","h3","p","div","br","ul","ol","li","span","blockquote","a","mark","canvas"],ALLOWED_ATTR:["href","style","data-page","class"]});timer=setTimeout(save,800)}
-async function save(){
- if(saving)return;
- saving=true;
- try{const saved=await api("/api/notebooks/"+encodeURIComponent(id),{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(notebook)});notebook=saved;statusEl.textContent="Salvo";saving=false}
- catch(e){saving=false;statusEl.textContent="Erro";if(e.code==="VERSION_CONFLICT"&&confirm("Conflito de versao. Recarregar e perder esta edicao local?"))load();else setTimeout(save,3000)}
-}
-document.querySelector(".toolbar").onclick=e=>{
- const b=e.target.closest("button");if(!b)return;
- if(b.dataset.cmd){document.execCommand(b.dataset.cmd,false,b.dataset.value||null);schedule()}
- if(b.dataset.highlight){document.execCommand("hiliteColor",false,b.dataset.highlight);schedule()}
-};
-document.getElementById("removeHighlight").onclick=()=>{document.execCommand("removeFormat");schedule()};
-document.getElementById("addPage").onclick=()=>{schedule();currentPage=createPage();render()}
-document.getElementById("print").onclick=()=>print();
-document.getElementById("addCanvas").onclick=()=>{const qid=crypto.randomUUID();currentPage.quadros[qid]={altura:180,tracos:[]};insertCanvas(qid,currentPage.quadros[qid]);schedule()};
-tabs.onclick=e=>{
- const tab=e.target.closest("[data-page]");
- if(tab){schedule();currentPage=notebook.paginas.find(p=>p.id===tab.dataset.page)||currentPage;render()}
- if(e.target.id==="deletePage"&&confirm("Excluir esta pagina?")){notebook.paginas=notebook.paginas.filter(p=>p!==currentPage);currentPage=notebook.paginas[0];render();schedule()}
-};
-tabs.ondblclick=e=>{const tab=e.target.closest("[data-page");if(!tab)return;const p=notebook.paginas.find(x=>x.id===tab.dataset.page);const name=prompt("Nome da pagina",p.titulo);if(name){p.titulo=name;render();schedule()}};
-editor.oninput=schedule;
-editor.onclick=e=>{const mark=e.target.closest(".page-mark");if(mark){e.preventDefault();window.parent?.postMessage({type:"goToPdfPage",page:Number(mark.dataset.page)}, "*")}};
-document.getElementById("title").oninput=e=>{notebook.titulo=e.target.value;schedule()};
-window.addEventListener("beforeunload",()=>{if(statusEl.textContent==="Salvando...")save()});
 
-function insertCanvas(qid,q){
- const wrap=document.createElement("div");wrap.className="canvas-block";wrap.dataset.quadro=qid;
- wrap.innerHTML='<div class="canvas-tools"><select class="tool"><option value="pen">Caneta</option><option value="highlight">Marca-texto livre</option><option value="circle">Circulo</option><option value="arrow">Seta</option><option value="eraser">Borracha</option></select><input class="color" type="color" value="#202020"><button class="undo">Desfazer</button><button class="clear">Limpar</button></div><canvas></canvas>';
- editor.append(wrap);const canvas=wrap.querySelector("canvas");setupCanvas(canvas,q,wrap);
+async function load() {
+  try {
+    notebook = await api("/api/notebooks/" + encodeURIComponent(id));
+    if (!Array.isArray(notebook.paginas) || !notebook.paginas.length) notebook.paginas = [createPage()];
+    const wanted = params.get("page");
+    currentPage = notebook.paginas.find(page => page.id === wanted) || notebook.paginas[0];
+    render();
+    statusEl.textContent = "Salvo";
+    statusEl.title = "";
+  } catch (error) {
+    statusEl.textContent = "Falha ao carregar";
+    statusEl.title = error.message;
+    editor.textContent = "Não foi possível carregar este caderno.";
+    editor.contentEditable = "false";
+  }
 }
-function setupCanvas(canvas,q,wrap){
- canvas.height=q.altura;let drawing=false,lastPen=false,tool="pen",points=[],history=[];
- const ctx=canvas.getContext("2d");function redraw(){canvas.width=canvas.clientWidth*devicePixelRatio;canvas.height=q.altura*devicePixelRatio;ctx.scale(devicePixelRatio,devicePixelRatio);for(const t of q.tracos)drawTrace(t)}
- function point(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*(canvas.width/r.width)/devicePixelRatio,y:(e.clientY-r.top)*(canvas.height/r.height)/devicePixelRatio,p:e.pressure||1}}
- function drawTrace(t){ctx.beginPath();ctx.strokeStyle=t.cor;ctx.lineWidth=t.tool==="highlight"?12:t.largura||2;ctx.globalAlpha=t.tool==="highlight"?0.35:1;ctx.lineCap="round";ctx.lineJoin="round";if(t.tool==="circle"&&t.points.length>1){const a=t.points[0],b=t.points[t.points.length-1];ctx.beginPath();ctx.ellipse((a.x+b.x)/2,(a.y+b.y)/2,Math.abs(b.x-a.x)/2,Math.abs(b.y-a.y)/2,0,0,Math.PI*2)}else if(t.tool==="arrow"&&t.points.length>1){const a=t.points[0],b=t.points[t.points.length-1];ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y)}else{ctx.moveTo(t.points[0]?.x||0,t.points[0]?.y||0);t.points.slice(1).forEach(p=>ctx.lineTo(p.x,p.y))}ctx.stroke();ctx.globalAlpha=1}
- canvas.addEventListener("pointerdown",e=>{if(e.pointerType==="touch"&&lastPen)return;drawing=true;tool=wrap.querySelector(".tool").value;points=[point(e)];lastPen=e.pointerType==="pen";history=q.tracos.length});
- canvas.addEventListener("pointermove",e=>{if(!drawing)return;if(e.pointerType==="touch"&&lastPen)return;points.push(point(e));const tmp={tool,cor:wrap.querySelector(".color").value,largura:Math.max(1,(e.pressure||1)*3),points:[...points]};redraw();drawTrace(tmp)});
- canvas.addEventListener("pointerup",()=>{if(!drawing)return;drawing=false;const t={tool,cor:wrap.querySelector(".color").value,largura:2,points};if(tool==="eraser"){q.tracos=[]}else q.tracos.push(t);redraw();schedule()});
- wrap.querySelector(".undo").onclick=()=>{q.tracos.pop();redraw();schedule()};
- wrap.querySelector(".clear").onclick=()=>{q.tracos=[];redraw();schedule()};
- redraw();
+
+function createPage() {
+  return {
+    id: crypto.randomUUID(),
+    titulo: "Página " + ((notebook?.paginas?.length || 0) + 1),
+    html: "",
+    quadros: {},
+    marcada: false
+  };
 }
-window.addEventListener("message",e=>{if(e.data?.type==="markPage"){const a=`<a class="page-mark" href="#" data-page="${e.data.page}" onclick="parent.postMessage({type:'goToPdfPage',page:${e.data.page}},'*');return false">Página ${e.data.page}</a>`;editor.insertAdjacentHTML("beforeend",a);schedule()}});
-window.parent?.postMessage({type:"pageChangedReady"},"*");
-load();
+
+function escapeHtml(value) {
+  const element = document.createElement("span");
+  element.textContent = value || "";
+  return element.innerHTML;
+}
+
+function escapeAttr(value) {
+  return escapeHtml(value).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function renderTabs() {
+  tabs.innerHTML = notebook.paginas.map(page => `
+    <span class="page-tab ${page === currentPage ? "active" : ""}" role="presentation">
+      <button class="tab" data-page="${escapeAttr(page.id)}" id="tab-${escapeAttr(page.id)}" type="button" role="tab" aria-selected="${page === currentPage}" aria-controls="editor">
+        ${page.marcada ? '<span aria-label="Marcada">★ </span>' : ""}${escapeHtml(page.titulo)}
+      </button>
+      <button class="tab-delete" data-delete-page="${escapeAttr(page.id)}" type="button" aria-label="Excluir página ${escapeAttr(page.titulo)}" title="Excluir esta página" ${notebook.paginas.length === 1 ? "disabled" : ""}>×</button>
+    </span>`).join("");
+  const bookmark = document.getElementById("bookmarkPage");
+  bookmark.setAttribute("aria-pressed", currentPage.marcada === true ? "true" : "false");
+  bookmark.textContent = currentPage.marcada ? "★ Página marcada" : "☆ Marcar página";
+}
+
+function render() {
+  document.getElementById("title").value = notebook.titulo;
+  document.title = `${notebook.titulo} · Caderno 2.0`;
+  renderTabs();
+  savedRange = null;
+  editor.innerHTML = DOMPurify.sanitize(currentPage.html || "", {
+    ALLOWED_TAGS: allowedTags,
+    ALLOWED_ATTR: allowedAttributes
+  });
+  Object.entries(currentPage.quadros || {}).forEach(([quadId, quadro]) => insertCanvas(quadId, quadro));
+}
+
+function captureCurrentPage() {
+  if (!notebook || !currentPage) return;
+  const clone = editor.cloneNode(true);
+  clone.querySelectorAll(".canvas-block").forEach(block => block.remove());
+  currentPage.html = DOMPurify.sanitize(clone.innerHTML, {
+    ALLOWED_TAGS: allowedTags,
+    ALLOWED_ATTR: allowedAttributes
+  });
+}
+
+function schedule() {
+  if (!notebook || !currentPage) return;
+  captureCurrentPage();
+  clearTimeout(timer);
+  statusEl.textContent = "Salvando…";
+  statusEl.title = "";
+  timer = setTimeout(() => { void save(); }, 800);
+}
+
+async function save() {
+  if (!notebook || !currentPage) return;
+  captureCurrentPage();
+  if (saving) {
+    savePending = true;
+    return;
+  }
+  saving = true;
+  savePending = false;
+  try {
+    const result = await api("/api/notebooks/" + encodeURIComponent(id), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(notebook)
+    });
+    notebook.versao = result.versao;
+    notebook.atualizadoEm = result.atualizadoEm;
+    statusEl.textContent = "Salvo";
+    statusEl.title = "";
+  } catch (error) {
+    statusEl.textContent = error.code === "VERSION_CONFLICT" ? "Conflito de edição" : "Erro ao salvar";
+    statusEl.title = error.message;
+    if (error.code === "VERSION_CONFLICT") {
+      if (confirm("Este caderno foi alterado em outro dispositivo. Recarregar e descartar suas alterações locais?")) await load();
+    } else {
+      timer = setTimeout(() => { void save(); }, 3000);
+    }
+  } finally {
+    saving = false;
+    if (savePending) {
+      savePending = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => { void save(); }, 250);
+    }
+  }
+}
+
+function getEditorRange() {
+  const selection = window.getSelection();
+  if (savedRange && editor.contains(savedRange.commonAncestorContainer)) {
+    selection.removeAllRanges();
+    selection.addRange(savedRange);
+  }
+  if (!selection || !selection.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (range.collapsed || !editor.contains(range.commonAncestorContainer)) return null;
+  return range.cloneRange();
+}
+
+function applyColor(property, color) {
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return;
+  const range = getEditorRange();
+  if (!range) {
+    statusEl.textContent = "Selecione um trecho primeiro";
+    return;
+  }
+  const span = document.createElement("span");
+  span.style.setProperty(property, color);
+  span.appendChild(range.extractContents());
+  range.insertNode(span);
+  const selection = window.getSelection();
+  const selected = document.createRange();
+  selected.selectNodeContents(span);
+  selection.removeAllRanges();
+  selection.addRange(selected);
+  savedRange = selected.cloneRange();
+  schedule();
+}
+
+function addPage() {
+  captureCurrentPage();
+  currentPage = createPage();
+  notebook.paginas.push(currentPage);
+  render();
+  editor.focus();
+  schedule();
+}
+
+function removePage(pageId) {
+  if (notebook.paginas.length <= 1) return;
+  const index = notebook.paginas.findIndex(page => page.id === pageId);
+  if (index < 0) return;
+  const page = notebook.paginas[index];
+  if (!confirm(`Excluir a página "${page.titulo}"? Essa ação não pode ser desfeita.`)) return;
+  captureCurrentPage();
+  notebook.paginas.splice(index, 1);
+  if (currentPage.id === pageId) currentPage = notebook.paginas[Math.min(index, notebook.paginas.length - 1)];
+  render();
+  schedule();
+}
+
+tabs.addEventListener("click", event => {
+  const deleteButton = event.target.closest("[data-delete-page]");
+  if (deleteButton) {
+    removePage(deleteButton.dataset.deletePage);
+    return;
+  }
+  const tab = event.target.closest("[data-page]");
+  if (!tab || tab.dataset.page === currentPage.id) return;
+  captureCurrentPage();
+  currentPage = notebook.paginas.find(page => page.id === tab.dataset.page) || currentPage;
+  render();
+  schedule();
+});
+
+tabs.addEventListener("dblclick", event => {
+  const tab = event.target.closest("[data-page]");
+  if (!tab) return;
+  const page = notebook.paginas.find(item => item.id === tab.dataset.page);
+  if (!page) return;
+  const name = prompt("Nome da página", page.titulo);
+  if (name?.trim()) {
+    page.titulo = name.trim();
+    renderTabs();
+    schedule();
+  }
+});
+
+document.querySelector(".toolbar").addEventListener("click", event => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  if (button.dataset.cmd) {
+    editor.focus();
+    document.execCommand(button.dataset.cmd, false, button.dataset.value || null);
+    schedule();
+  } else if (button.dataset.highlight) {
+    applyColor("background-color", button.dataset.highlight);
+  }
+});
+
+document.getElementById("blockStyle").addEventListener("change", event => {
+  editor.focus();
+  document.execCommand("formatBlock", false, event.target.value);
+  schedule();
+});
+document.getElementById("applyTextColor").onclick = () => applyColor("color", document.getElementById("textColor").value);
+document.getElementById("applyHighlightColor").onclick = () => applyColor("background-color", document.getElementById("highlightColor").value);
+document.getElementById("removeHighlight").onclick = () => {
+  editor.focus();
+  document.execCommand("removeFormat");
+  schedule();
+};
+document.getElementById("bookmarkPage").onclick = event => {
+  currentPage.marcada = !currentPage.marcada;
+  renderTabs();
+  schedule();
+};
+document.getElementById("addPage").onclick = addPage;
+document.getElementById("print").onclick = () => print();
+document.getElementById("export").onclick = () => {
+  location.href = "/api/notebooks/" + encodeURIComponent(id) + "/export";
+};
+document.getElementById("addCanvas").onclick = () => {
+  const quadroId = crypto.randomUUID();
+  currentPage.quadros[quadroId] = { altura: 180, tracos: [] };
+  insertCanvas(quadroId, currentPage.quadros[quadroId]);
+  schedule();
+};
+
+editor.addEventListener("input", schedule);
+editor.addEventListener("click", event => {
+  const mark = event.target.closest(".page-mark");
+  if (mark) {
+    event.preventDefault();
+    window.parent?.postMessage({ type: "goToPdfPage", page: Number(mark.dataset.page) }, location.origin);
+  }
+});
+document.getElementById("title").addEventListener("input", event => {
+  notebook.titulo = event.target.value;
+  schedule();
+});
+document.addEventListener("selectionchange", () => {
+  const selection = window.getSelection();
+  if (selection?.rangeCount && editor.contains(selection.anchorNode)) savedRange = selection.getRangeAt(0).cloneRange();
+});
+window.addEventListener("beforeunload", () => {
+  if (timer) {
+    clearTimeout(timer);
+    void save();
+  }
+});
+
+function insertCanvas(quadroId, quadro) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "canvas-block";
+  wrapper.dataset.quadro = quadroId;
+  wrapper.innerHTML = '<div class="canvas-tools"><select class="tool" aria-label="Ferramenta de desenho"><option value="pen">Caneta</option><option value="highlight">Marca-texto livre</option><option value="circle">Círculo</option><option value="arrow">Seta</option><option value="eraser">Apagar último traço</option></select><input class="color" type="color" value="#202020" aria-label="Cor do traço"><button class="undo" type="button">Desfazer traço</button><button class="clear" type="button">Limpar quadro</button></div><canvas aria-label="Área de desenho"></canvas>';
+  editor.append(wrapper);
+  setupCanvas(wrapper.querySelector("canvas"), quadro, wrapper);
+}
+
+function setupCanvas(canvas, quadro, wrapper) {
+  const context = canvas.getContext("2d");
+  let drawing = false;
+  let points = [];
+  let tool = "pen";
+  let color = "#202020";
+  const ratio = () => window.devicePixelRatio || 1;
+
+  function drawTrace(trace) {
+    if (!trace.points?.length) return;
+    context.beginPath();
+    context.strokeStyle = trace.cor || "#202020";
+    context.lineWidth = trace.tool === "highlight" ? 12 : trace.largura || 2;
+    context.globalAlpha = trace.tool === "highlight" ? 0.35 : 1;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    const first = trace.points[0];
+    const last = trace.points[trace.points.length - 1];
+    if (trace.tool === "circle" && trace.points.length > 1) {
+      context.ellipse((first.x + last.x) / 2, (first.y + last.y) / 2, Math.abs(last.x - first.x) / 2, Math.abs(last.y - first.y) / 2, 0, 0, Math.PI * 2);
+    } else {
+      context.moveTo(first.x, first.y);
+      trace.points.slice(1).forEach(point => context.lineTo(point.x, point.y));
+      if (trace.tool === "arrow" && trace.points.length > 1) {
+        const angle = Math.atan2(last.y - first.y, last.x - first.x);
+        const head = 10;
+        context.moveTo(last.x, last.y);
+        context.lineTo(last.x - head * Math.cos(angle - Math.PI / 6), last.y - head * Math.sin(angle - Math.PI / 6));
+        context.moveTo(last.x, last.y);
+        context.lineTo(last.x - head * Math.cos(angle + Math.PI / 6), last.y - head * Math.sin(angle + Math.PI / 6));
+      }
+    }
+    context.stroke();
+    context.globalAlpha = 1;
+  }
+
+  function redraw() {
+    const width = canvas.clientWidth;
+    const scale = ratio();
+    if (!width) return;
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(quadro.altura * scale);
+    context.setTransform(scale, 0, 0, scale, 0, 0);
+    context.clearRect(0, 0, width, quadro.altura);
+    quadro.tracos.forEach(drawTrace);
+  }
+
+  function point(event) {
+    const bounds = canvas.getBoundingClientRect();
+    return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+  }
+
+  canvas.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    canvas.setPointerCapture(event.pointerId);
+    tool = wrapper.querySelector(".tool").value;
+    color = wrapper.querySelector(".color").value;
+    points = [point(event)];
+    drawing = true;
+  });
+  canvas.addEventListener("pointermove", event => {
+    if (!drawing) return;
+    points.push(point(event));
+    redraw();
+    drawTrace({ tool, cor: color, largura: 2, points });
+  });
+  canvas.addEventListener("pointerup", () => {
+    if (!drawing) return;
+    drawing = false;
+    if (tool === "eraser") quadro.tracos.pop();
+    else quadro.tracos.push({ tool, cor: color, largura: 2, points });
+    redraw();
+    schedule();
+  });
+  canvas.addEventListener("pointercancel", () => { drawing = false; });
+  wrapper.querySelector(".undo").onclick = () => { quadro.tracos.pop(); redraw(); schedule(); };
+  wrapper.querySelector(".clear").onclick = () => { quadro.tracos = []; redraw(); schedule(); };
+  redraw();
+  new ResizeObserver(redraw).observe(canvas);
+}
+
+window.addEventListener("message", event => {
+  if (event.source !== window.parent || event.origin !== location.origin || event.data?.type !== "markPage") return;
+  const pageNumber = Number(event.data.page);
+  if (!Number.isInteger(pageNumber) || pageNumber < 1) return;
+  const link = document.createElement("a");
+  link.className = "page-mark";
+  link.href = "#";
+  link.dataset.page = String(pageNumber);
+  link.textContent = `Página ${pageNumber}`;
+  editor.append(link);
+  schedule();
+});
+
+window.parent?.postMessage({ type: "pageChangedReady" }, location.origin);
+void load();

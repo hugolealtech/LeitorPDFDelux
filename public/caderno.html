@@ -1,18 +1,107 @@
 <!doctype html>
 <html lang="pt-BR">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Caderno</title>
-<meta http-equiv="Cache-Control" content="no-cache">
-<script src="/vendor/dompurify.min.js?v=20261216"></script><script src="/vendor/turndown.js?v=20261216"></script><script src="/vendor/jszip.min.js?v=20261216"></script>
-<link rel="stylesheet" href="/app.css?v=20261216"><style>
-*{box-sizing:border-box}.notebook{height:100%;padding:10px;background:#fff;color:#172033}.toolbar{display:flex;flex-wrap:wrap;gap:6px}.toolbar button{min-height:44px;border:1px solid #dfe6ef;border-radius:8px;background:#fff;color:#172033;padding:0 10px}.toolbar input{min-height:44px;border:1px solid #dfe6ef;border-radius:8px;padding:8px}.tabs{display:flex;gap:4px;overflow:auto;margin-top:8px}.tab{min-height:44px;padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px 8px 0 0;background:#fff}.tab.active{background:#dbeafe;border-color:#93c5fd}.editor{min-height:180px;border:1px solid #dfe6ef;border-radius:8px;padding:10px;overflow:auto;background:#fff}.status{float:right;color:#64748b}.canvas-block{border:1px solid #dfe6ef;border-radius:8px;margin:8px 0;max-width:100%;overflow:hidden}.canvas-block canvas{width:100%;height:180px;touch-action:none}.canvas-tools{display:flex;gap:4px;padding:6px;background:#f8fafc}.page-mark{display:inline-block;background:#eef;padding:2px 5px;border-radius:4px;cursor:pointer}@media print{header,.toolbar,.tabs,.canvas-tools,.status{display:none!important}.editor{border:0}}
-</style></head>
-<body><div class="notebook">
-<div class="toolbar">
-<input id="title" aria-label="Titulo"><button data-cmd="bold"><b>N</b></button><button data-cmd="italic"><i>I</i></button><button data-cmd="underline"><u>S</u></button>
-<button data-cmd="formatBlock" data-value="h2">Titulo</button><button data-cmd="insertUnorderedList">Lista</button>
-<button data-highlight="#fff59d">Marca 1</button><button data-highlight="#a7f3d0">Marca 2</button><button data-highlight="#bfdbfe">Marca 3</button>
-<button id="removeHighlight">Sem cor</button><button id="addPage">+ Pagina</button><button id="addCanvas">+ Quadro</button><button id="print">Imprimir</button><button id="export">Exportar zip</button>
-<span class="status" id="status">Carregando</span></div>
-<div class="tabs" id="tabs"></div><div class="editor" id="editor" contenteditable="true"></div>
-</div>
-<script src="/notebook.js?v=20261216"></script></body></html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Caderno 2.0</title>
+  <meta http-equiv="Cache-Control" content="no-cache">
+  <script src="/vendor/dompurify.min.js?v=20261216"></script>
+  <script src="/vendor/turndown.js?v=20261216"></script>
+  <script src="/vendor/jszip.min.js?v=20261216"></script>
+  <link rel="stylesheet" href="/app.css?v=2.0">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width:100%; height:100%; min-width:320px; margin:0; }
+    body { background:#eef2f7; color:#172033; font-family:Inter,"Segoe UI",system-ui,sans-serif; }
+    button, input, select { font:inherit; }
+    button, select, input[type="color"] { min-height:44px; }
+    button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline:3px solid #93c5fd; outline-offset:2px; }
+    .notebook { height:100%; display:flex; flex-direction:column; gap:8px; padding:12px; }
+    .notebook-header { display:flex; align-items:center; gap:12px; min-width:0; }
+    .brand { display:flex; align-items:center; gap:8px; flex:0 0 auto; color:#1e40af; font-weight:850; white-space:nowrap; }
+    .version { border-radius:999px; background:#dbeafe; padding:3px 8px; font-size:12px; }
+    #title { flex:1; min-width:0; min-height:44px; border:1px solid #cbd5e1; border-radius:9px; padding:8px 12px; font-size:18px; font-weight:750; }
+    .status { flex:0 0 auto; min-width:76px; color:#64748b; font-size:13px; text-align:right; }
+    .toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; max-height:190px; overflow:auto; padding:2px; }
+    .tool-group { display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:4px; border:1px solid #dfe6ef; border-radius:10px; background:#f8fafc; }
+    .toolbar button, .toolbar select, .color-control { min-height:44px; border:1px solid #dfe6ef; border-radius:8px; background:#fff; color:#172033; padding:0 10px; }
+    .toolbar button { cursor:pointer; font-weight:650; }
+    .toolbar button:hover { border-color:#93c5fd; background:#eff6ff; }
+    .toolbar button[aria-pressed="true"] { border-color:#2563eb; background:#dbeafe; color:#1e40af; }
+    .color-control { display:flex; align-items:center; gap:6px; padding:2px 6px 2px 10px; font-size:13px; }
+    .color-control input { width:34px; height:36px; border:0; padding:2px; background:transparent; }
+    .tabs { display:flex; align-items:center; gap:4px; flex:0 0 auto; overflow:auto; min-height:48px; }
+    .page-tab { display:flex; flex:0 0 auto; align-items:center; border:1px solid #cbd5e1; border-radius:9px 9px 0 0; background:#fff; }
+    .tab { min-height:44px; max-width:220px; overflow:hidden; border:0; border-radius:8px 0 0 0; background:transparent; padding:6px 10px; color:#334155; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
+    .page-tab.active { border-color:#93c5fd; background:#dbeafe; }
+    .page-tab.active .tab { color:#1e40af; font-weight:800; }
+    .tab-delete { width:40px; min-height:44px; border:0; border-left:1px solid #e2e8f0; border-radius:0 8px 0 0; background:transparent; color:#b91c1c; cursor:pointer; }
+    .tab-delete:disabled { color:#94a3b8; cursor:not-allowed; }
+    .editor { flex:1; min-height:120px; overflow:auto; border:1px solid #d8e1ec; border-radius:0 10px 10px 10px; padding:18px; background:#fff; box-shadow:0 6px 20px rgba(15,23,42,.05); line-height:1.6; overflow-wrap:anywhere; }
+    .editor:focus { outline:3px solid rgba(37,99,235,.16); }
+    .editor h1, .editor h2, .editor h3 { line-height:1.25; }
+    .canvas-block { max-width:100%; overflow:hidden; margin:12px 0; border:1px solid #dfe6ef; border-radius:9px; }
+    .canvas-block canvas { display:block; width:100%; height:180px; touch-action:none; }
+    .canvas-tools { display:flex; flex-wrap:wrap; gap:4px; padding:6px; background:#f8fafc; }
+    .canvas-tools button, .canvas-tools select, .canvas-tools input { min-height:40px; }
+    .page-mark { display:inline-block; border-radius:5px; background:#dbeafe; padding:2px 6px; color:#1e40af; cursor:pointer; }
+    @media (max-width:640px) {
+      .notebook { padding:8px; gap:6px; }
+      .notebook-header { flex-wrap:wrap; gap:6px; }
+      #title { order:3; flex-basis:100%; font-size:16px; }
+      .toolbar { max-height:150px; }
+      .tool-group { width:100%; }
+      .editor { padding:12px; }
+    }
+    @media print {
+      html, body { height:auto; overflow:visible; background:#fff; }
+      .notebook { height:auto; padding:0; }
+      .notebook-header, .toolbar, .tabs, .canvas-tools, .status { display:none!important; }
+      .editor { overflow:visible; border:0; box-shadow:none; padding:0; }
+    }
+  </style>
+</head>
+<body>
+  <main class="notebook" data-testid="caderno-editor">
+    <header class="notebook-header">
+      <div class="brand"><span>Caderno</span><span class="version">2.0</span></div>
+      <input id="title" data-testid="titulo-caderno" aria-label="Título do caderno" maxlength="160">
+      <span class="status" id="status" aria-live="polite">Carregando…</span>
+    </header>
+    <div class="toolbar" aria-label="Ferramentas de edição">
+      <div class="tool-group" aria-label="Formatação do texto">
+        <button data-cmd="bold" title="Negrito" aria-label="Negrito"><b>N</b></button>
+        <button data-cmd="italic" title="Itálico" aria-label="Itálico"><i>I</i></button>
+        <button data-cmd="underline" title="Sublinhado" aria-label="Sublinhado"><u>S</u></button>
+        <select id="blockStyle" data-testid="estilo-bloco" aria-label="Estilo do parágrafo">
+          <option value="p">Parágrafo</option><option value="h2">Título</option><option value="h3">Subtítulo</option>
+        </select>
+        <button data-cmd="insertUnorderedList" title="Lista com marcadores">• Lista</button>
+        <button data-cmd="insertOrderedList" title="Lista numerada">1. Lista</button>
+        <button data-cmd="undo" aria-label="Desfazer" title="Desfazer">↶</button>
+        <button data-cmd="redo" aria-label="Refazer" title="Refazer">↷</button>
+      </div>
+      <div class="tool-group" aria-label="Cores">
+        <label class="color-control">Texto <input id="textColor" data-testid="cor-texto" type="color" value="#172033"></label>
+        <button id="applyTextColor" type="button">Aplicar cor</button>
+        <label class="color-control">Marca-texto <input id="highlightColor" data-testid="cor-marca-texto" type="color" value="#fff59d"></label>
+        <button id="applyHighlightColor" type="button">Realçar seleção</button>
+        <button data-highlight="#fff59d" aria-label="Realce amarelo">Amarelo</button>
+        <button data-highlight="#a7f3d0" aria-label="Realce verde">Verde</button>
+        <button data-highlight="#bfdbfe" aria-label="Realce azul">Azul</button>
+        <button id="removeHighlight" type="button">Limpar formatação</button>
+      </div>
+      <div class="tool-group" aria-label="Páginas e exportação">
+        <button id="bookmarkPage" data-testid="marcar-pagina" type="button" aria-pressed="false">☆ Marcar página</button>
+        <button id="addPage" data-testid="adicionar-pagina" type="button">+ Página</button>
+        <button id="addCanvas" data-testid="adicionar-quadro" type="button">+ Quadro</button>
+        <button id="print" type="button">Imprimir</button>
+        <button id="export" data-testid="exportar-caderno" type="button">Exportar ZIP</button>
+      </div>
+    </div>
+    <nav class="tabs" id="tabs" data-testid="lista-paginas" role="tablist" aria-label="Páginas do caderno"></nav>
+    <section class="editor" id="editor" data-testid="conteudo-pagina" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Conteúdo da página"></section>
+  </main>
+  <script src="/notebook.js?v=2.0"></script>
+</body>
+</html>

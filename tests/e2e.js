@@ -29,7 +29,31 @@ async function main() {
     await page.waitForLoadState("networkidle");
     await page.fill("#title", "Caderno E2E");
     await page.locator("#editor").fill("Termo pesquisavel");
-    await page.waitForTimeout(1200);
+    await page.click("#bookmarkPage");
+    await page.locator("#editor").press("Control+A");
+    await page.locator("#textColor").evaluate(input => { input.value = "#c026d3"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.click("#applyTextColor");
+    await page.locator("#editor").press("Control+A");
+    await page.locator("#highlightColor").evaluate(input => { input.value = "#fde68a"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.click("#applyHighlightColor");
+    await page.click("#addPage");
+    await page.locator("#editor").fill("Página criada por engano");
+    page.once("dialog", dialog => dialog.accept());
+    await page.locator("#tabs .tab-delete:not(:disabled)").last().click();
+    await page.waitForFunction(() => document.querySelectorAll('#tabs [role="tab"]').length === 1);
+    await page.waitForFunction(() => document.querySelector("#status")?.textContent === "Salvo");
+    await page.reload({ waitUntil: "networkidle" });
+    await page.waitForFunction(() => document.querySelector("#status")?.textContent === "Salvo");
+    const notebookFeatures = await page.evaluate(() => ({
+      text: document.querySelector("#editor").textContent,
+      pages: document.querySelectorAll('#tabs [role="tab"]').length,
+      marked: document.querySelector("#bookmarkPage").getAttribute("aria-pressed"),
+      color: getComputedStyle(document.querySelector("#editor span")).color,
+      highlight: getComputedStyle(document.querySelector("#editor span span")).backgroundColor
+    }));
+    if (!notebookFeatures.text.includes("Termo pesquisavel") || notebookFeatures.pages !== 1 || notebookFeatures.marked !== "true" || notebookFeatures.color !== "rgb(192, 38, 211)" || notebookFeatures.highlight !== "rgb(253, 230, 138)") {
+      throw new Error("Os recursos 2.0 do caderno nao foram preservados ao recarregar");
+    }
     await page.goto(`http://127.0.0.1:${port}/`);
     await page.fill("#search", "pesquisavel");
     await page.waitForTimeout(300);
@@ -81,7 +105,11 @@ async function main() {
       return { fileId: file.id, notebookId: notebook.id };
     });
     await page.click('[data-testid="criar-pasta-pdf-upload-um.pdf"]');
-    await page.waitForSelector('[data-folder="DIREITO CIVIL/upload-um"]');
+    await page.waitForSelector('.folder-button[data-folder="DIREITO CIVIL/upload-um"]');
+    const treeParent = await page.locator('.folder-button[data-folder="DIREITO CIVIL/upload-um"]').evaluate(button =>
+      button.closest(".folder-node").parentElement.closest(".folder-node")?.dataset.folderNode
+    );
+    if (treeParent !== "DIREITO CIVIL") throw new Error("As subpastas nao foram renderizadas como arvore");
     const grouped = await page.evaluate(async () => {
       const files = await fetch("/api/files").then(r => r.json());
       return files.find(item => item.name === "upload-um.pdf");
@@ -89,14 +117,19 @@ async function main() {
     if (!grouped.hasNotebook || grouped.notebookId !== linkedNotebook.notebookId) throw new Error("O caderno deixou de acompanhar o PDF movido");
     const uploadDois = await page.evaluate(async () => (await fetch("/api/files").then(r => r.json())).find(item => item.name === "upload-dois.pdf").id);
     await page.evaluate(() => document.querySelector(".toast")?.remove());
-    await page.locator(`[data-id="${uploadDois}"]`).dragTo(page.locator('[data-folder="DIREITO CIVIL/upload-um"]'));
+    await page.locator(`[data-id="${uploadDois}"]`).dragTo(page.locator('.folder-button[data-folder="DIREITO CIVIL/upload-um"]'));
     await page.waitForFunction(() => document.querySelector(".toast")?.textContent.includes("arquivos movidos"));
     const dragged = await page.evaluate(async () => (await fetch("/api/files").then(r => r.json())).find(item => item.name === "upload-dois.pdf"));
     if (dragged.folder !== "DIREITO CIVIL/upload-um") throw new Error("Arraste para subpasta nao moveu o PDF");
-    await page.locator('[data-folder="DIREITO CIVIL/upload-um"]').click();
+    await page.locator('.folder-button[data-folder="DIREITO CIVIL/upload-um"]').click();
     page.once("dialog", dialog => dialog.accept("pasta-vazia"));
     await page.click("#newFolderButton");
     await page.waitForFunction(() => document.querySelector("#folders")?.textContent.includes("pasta-vazia"));
+    const nestedFolderNode = page.locator('.folder-node[data-folder-node="DIREITO CIVIL/upload-um"]');
+    await nestedFolderNode.locator(":scope > .folder-row > .folder-expand").click();
+    await page.waitForFunction(() => document.querySelector('.folder-node[data-folder-node="DIREITO CIVIL/upload-um"] > .folder-children')?.hidden);
+    await nestedFolderNode.locator(":scope > .folder-row > .folder-expand").click();
+    await page.waitForFunction(() => !document.querySelector('.folder-node[data-folder-node="DIREITO CIVIL/upload-um"] > .folder-children')?.hidden);
     const emptyFolder = page.locator('[data-folder="DIREITO CIVIL/upload-um/pasta-vazia"]');
     await emptyFolder.locator("xpath=../..").locator(".folder-menu").click();
     await page.click("#folderDeleteButton");
@@ -134,6 +167,25 @@ async function main() {
       await page.setViewportSize({width:3840,height:2160});
       const wide=await page.evaluate(()=>({notebook:document.querySelector(".notebook-pane").getBoundingClientRect().width,viewport:innerWidth,layout:document.querySelector(".reader-layout").getBoundingClientRect().width}));
       if(wide.layout<3800||wide.notebook>961)throw new Error("O leitor nao limitou o painel em monitor ultrawide");
+    }
+    if(readerId){
+      await page.goto(`http://127.0.0.1:${port}/`);
+      const linked=await page.evaluate(async id=>{
+        const files=await fetch("/api/files").then(r=>r.json());
+        return files.find(file=>file.id===id);
+      },readerId);
+      if(!linked?.hasNotebook)throw new Error("PDF nao exibiu o caderno depois da recriacao");
+      page.once("dialog", dialog => dialog.accept());
+      await page.locator('[data-testid="excluir-pdf-upload-um.pdf"]').click();
+      await page.waitForFunction(async id=>{
+        const files=await fetch("/api/files").then(r=>r.json());
+        return !files.some(file=>file.id===id);
+      },readerId);
+      const notebooksAfterDelete=await page.evaluate(async()=>fetch("/api/notebooks").then(r=>r.json()));
+      if(notebooksAfterDelete.some(notebook=>notebook.arquivoId===readerId))throw new Error("Caderno vinculado nao foi excluido junto com o PDF");
+      const pdfBackups=await fsp.readdir(path.join(dataDir,"backups",readerId));
+      const deletedNotebookBackups=await fsp.readdir(path.join(dataDir,"cadernos-backups",linked.notebookId));
+      if(!pdfBackups.length||!deletedNotebookBackups.length)throw new Error("A exclusao do PDF e do caderno nao gerou backup");
     }
     await browser.close();
   } finally {

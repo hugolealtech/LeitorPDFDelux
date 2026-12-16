@@ -13,6 +13,7 @@ function escapeAttr(s){return escapeHtml(s).replace(/"/g,"&quot;").replace(/'/g,
 function formatSize(bytes){if(bytes<1024)return bytes+" B";if(bytes<1024*1024)return (bytes/1024).toFixed(1)+" KB";return (bytes/1024/1024).toFixed(1)+" MB"}
 
 let files=[], notebooks=[], disciplines=[], manualFolders=[], active={kind:"all",value:"",name:"Todas as apostilas"}, selected=new Set(), lastIndex=-1, previewItems=[];
+const expandedFolders=new Set(JSON.parse(localStorage.getItem("libraryExpandedFolders")||"[]"));
 const queue=[];
 let running=0;
 let maxConcurrency=2;
@@ -43,21 +44,43 @@ function allFolderDefinitions(){
   }
   return list;
 }
+function folderTreeNodes(){
+  const definitions=allFolderDefinitions().filter(folder=>folder.kind==="discipline"||folder.kind==="manual");
+  const nodes=new Map(definitions.map(folder=>[folder.value,{...folder,children:[]} ]));
+  const roots=[];
+  for(const node of nodes.values()){
+    const parentPath=node.value.split("/").slice(0,-1).join("/");
+    const parent=nodes.get(parentPath);
+    if(parent)parent.children.push(node);
+    else roots.push(node);
+  }
+  if(localStorage.getItem("libraryTreeInitialized")!=="yes"){
+    for(const node of nodes.values())if(node.children.length)expandedFolders.add(node.value);
+    localStorage.setItem("libraryTreeInitialized","yes");
+  }
+  return roots;
+}
+function renderTreeNode(folder){
+  const expanded=expandedFolders.has(folder.value);
+  const children=folder.children.length
+    ? `<ul class="folder-children" role="group" ${expanded?"":"hidden"}>${folder.children.map(renderTreeNode).join("")}</ul>`
+    : "";
+  const disclosure=folder.children.length
+    ? `<button class="folder-expand" data-folder-expand="${escapeAttr(folder.value)}" type="button" aria-label="${expanded?"Recolher":"Expandir"} ${escapeAttr(folder.name)}" aria-expanded="${expanded}">${expanded?"▾":"▸"}</button>`
+    : '<span class="folder-expand-placeholder" aria-hidden="true"></span>';
+  const treeState=folder.children.length?`aria-expanded="${expanded}"`:"";
+  return `<li class="folder-node" role="treeitem" data-folder-node="${escapeAttr(folder.value)}" ${treeState} aria-selected="${folder.kind===active.kind&&folder.value===active.value}">
+    <div class="folder-row" style="--folder-depth:${folder.depth||0}">${disclosure}<button class="folder-button ${folder.kind===active.kind&&folder.value===active.value?"active":""}" data-folder="${escapeAttr(folder.value)}" data-kind="${folder.kind}" data-testid="pasta-${escapeAttr(folder.value)}">
+      <span class="folder-color" style="background:${escapeAttr(folder.color||"#94a3b8")}"></span><span class="folder-name">${escapeHtml(folder.name)}</span><span class="folder-count">${folderCount(folder)}</span>
+    </button><button class="folder-menu" type="button" aria-label="Ações da pasta ${escapeAttr(folder.name)}" data-folder="${escapeAttr(folder.value)}">⋯</button></div>${children}
+  </li>`;
+}
 function renderFolders(){
   const nav=document.getElementById("folders");
-  nav.innerHTML=allFolderDefinitions().map((folder,index)=>{
-    const activeClass=folder.kind===active.kind&&folder.value===active.value?"active":"";
-    const hasMenu=folder.kind==="discipline"||folder.kind==="manual";
-    const menu=hasMenu?`<button class="folder-menu" type="button" aria-label="Ações da pasta ${escapeAttr(folder.name)}" data-folder-index="${index}">⋯</button>`:"";
-    const depth=folder.depth||0;
-    return `<div class="folder-row ${depth?"folder-child":""}" style="--folder-depth:${depth}">${hasMenu?`<div class="folder-row-main"><button class="folder-button ${activeClass}" data-folder="${escapeAttr(folder.value)}" data-kind="${folder.kind}" data-index="${index}" data-testid="pasta-${escapeAttr(folder.value||folder.name)}" role="treeitem" aria-selected="${activeClass?"true":"false"}">
-      ${folder.color?`<span class="folder-color" style="background:${escapeHtml(folder.color)}"></span>`:"<span class=\"folder-color\" style=\"background:#94a3b8\"></span>"}
-      <span class="folder-name">${escapeHtml(folder.name)}</span><span class="folder-count">${folderCount(folder)}</span>
-    </button>${menu}</div>`:`<button class="folder-button ${activeClass}" data-folder="${escapeAttr(folder.value)}" data-kind="${folder.kind}" data-index="${index}" data-testid="pasta-${escapeAttr(folder.name)}" role="treeitem" aria-selected="${activeClass?"true":"false"}">
-      ${folder.color?`<span class="folder-color" style="background:${escapeHtml(folder.color)}"></span>`:"<span class=\"folder-color\" style=\"background:#94a3b8\"></span>"}
-      <span class="folder-name">${escapeHtml(folder.name)}</span><span class="folder-count">${folderCount(folder)}</span>
-    </button></div>`}`;
-  }).join("");
+  const virtual=allFolderDefinitions().filter(folder=>folder.kind==="all"||folder.kind==="none");
+  nav.setAttribute("role","tree");
+  nav.setAttribute("aria-label","Pastas da biblioteca");
+  nav.innerHTML=`<ul class="folder-tree-root" role="group">${virtual.map(folder=>`<li class="folder-node" role="treeitem" aria-selected="${folder.kind===active.kind}"><div class="folder-row"><span class="folder-expand-placeholder" aria-hidden="true"></span><button class="folder-button ${folder.kind===active.kind?"active":""}" data-folder="${escapeAttr(folder.value)}" data-kind="${folder.kind}" data-testid="pasta-${escapeAttr(folder.name)}"><span class="folder-color" style="background:#94a3b8"></span><span class="folder-name">${escapeHtml(folder.name)}</span><span class="folder-count">${folderCount(folder)}</span></button></div></li>`).join("")}${folderTreeNodes().map(renderTreeNode).join("")}</ul>`;
   nav.querySelectorAll(".folder-button").forEach(button=>{
     button.onclick=()=>activateFolder(button.dataset.kind,button.dataset.folder);
     button.onkeydown=e=>folderKey(e);
@@ -70,9 +93,20 @@ function renderFolders(){
       if(ids.length)movePdfIds(ids,folderDestination(button));
     };
   });
+  nav.querySelectorAll(".folder-expand").forEach(button=>button.onclick=()=>toggleFolderExpansion(button.dataset.folderExpand));
   nav.querySelectorAll(".folder-menu").forEach(menu=>{
-    menu.onclick=()=>openFolderDialog(allFolderDefinitions()[Number(menu.dataset.folderIndex)]);
+    menu.onclick=()=>openFolderDialog(allFolderDefinitions().find(folder=>folder.value===menu.dataset.folder));
   });
+}
+function toggleFolderExpansion(folder){
+  if(expandedFolders.has(folder))expandedFolders.delete(folder);else expandedFolders.add(folder);
+  localStorage.setItem("libraryExpandedFolders",JSON.stringify([...expandedFolders]));
+  renderFolders();
+}
+function expandFolderPath(folder){
+  const parts=folder.split("/").filter(Boolean);
+  for(let index=1;index<=parts.length;index++)expandedFolders.add(parts.slice(0,index).join("/"));
+  localStorage.setItem("libraryExpandedFolders",JSON.stringify([...expandedFolders]));
 }
 function openFolderDialog(folder){
   if(!folder)return;
@@ -113,10 +147,26 @@ function activateFolder(kind,value){
   if(innerWidth<=800)document.getElementById("folderColumn").classList.remove("open");
 }
 function folderKey(e){
-  const buttons=[...document.querySelectorAll(".folder-button")],idx=buttons.indexOf(e.currentTarget);
-  if(["ArrowDown","ArrowUp","Enter"].includes(e.key)){
-    e.preventDefault(); if(e.key==="Enter"){e.currentTarget.click();return}
-    const next=Math.max(0,Math.min(buttons.length-1,idx+(e.key==="ArrowDown"?1:-1)));buttons[next].focus();
+  const buttons=[...document.querySelectorAll("#folders .folder-button")],index=buttons.indexOf(e.currentTarget);
+  if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)){
+    e.preventDefault();
+    const next=e.key==="Home"?0:e.key==="End"?buttons.length-1:Math.max(0,Math.min(buttons.length-1,index+(e.key==="ArrowDown"?1:-1)));
+    buttons[next]?.focus();return;
+  }
+  if(e.key==="ArrowRight"){
+    const node=e.currentTarget.closest(".folder-node"),expand=node.querySelector(":scope > .folder-row .folder-expand");
+    if(!expand)return;
+    e.preventDefault();
+    if(expand.getAttribute("aria-expanded")==="false")expand.click();
+    else node.querySelector(":scope > .folder-children > .folder-node > .folder-row > .folder-button")?.focus();
+  }
+  if(e.key==="ArrowLeft"){
+    const node=e.currentTarget.closest(".folder-node");
+    if(node.getAttribute("aria-expanded")==="true"){
+      e.preventDefault();node.querySelector(":scope > .folder-row .folder-expand")?.click();return;
+    }
+    const parent=node.parentElement.closest(".folder-node");
+    if(parent){e.preventDefault();parent.querySelector(":scope > .folder-row .folder-button")?.focus()}
   }
 }
 
@@ -148,6 +198,7 @@ function renderItems(){
       <div class="item-actions">
         <a href="${item.kind==="pdf"?"/leitor.html?id="+encodeURIComponent(item.id):"/caderno.html?id="+encodeURIComponent(item.id)}" data-testid="abrir-${escapeHtml(item.name)}">Abrir</a>
         ${item.kind==="pdf"&&item.folder!==pdfFolderPath(item)?`<button class="make-pdf-folder" data-file-id="${item.id}" data-testid="criar-pasta-pdf-${escapeAttr(item.name)}" aria-label="Organizar ${escapeAttr(item.name)} em pasta" type="button">Organizar em pasta</button>`:""}
+        ${item.kind==="pdf"?`<button class="delete-pdf" data-file-id="${item.id}" data-testid="excluir-pdf-${escapeAttr(item.name)}" aria-label="Excluir PDF ${escapeAttr(item.name)}${item.hasNotebook?" e o caderno vinculado":""}" type="button">${item.hasNotebook?"Excluir PDF e caderno":"Excluir PDF"}</button>`:""}
         ${item.hasNotebook?`<button class="delete-notebook" data-notebook-id="${item.notebookId}" data-testid="excluir-caderno-${escapeAttr(item.name)}" aria-label="Excluir caderno de ${escapeAttr(item.name)}" type="button">Excluir caderno</button>`:""}
         ${item.kind==="notebook"?`<button class="delete-notebook" data-notebook-id="${item.id}" data-testid="excluir-caderno-${escapeAttr(item.name)}" aria-label="Excluir caderno ${escapeAttr(item.name)}" type="button">Excluir caderno</button>`:""}
       </div>
@@ -179,6 +230,7 @@ function bindItems(){
     };
   });
   document.querySelectorAll(".make-pdf-folder").forEach(button=>button.onclick=()=>organizePdfInFolder(button.dataset.fileId));
+  document.querySelectorAll(".delete-pdf").forEach(button=>button.onclick=()=>removePdf(button.dataset.fileId));
   document.querySelectorAll(".delete-notebook").forEach(button=>button.onclick=()=>removeNotebook(button.dataset.notebookId));
 }
 function pdfFolderPath(item){
@@ -192,6 +244,7 @@ async function organizePdfInFolder(id){
   const name=folder.split("/").pop();
   try{
     if(!manualFolders.includes(folder))await api("/api/folders",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"XMLHttpRequest"},body:JSON.stringify({nome:name,parent:item.folder||""})});
+    expandFolderPath(folder);
     await movePdfIds([id],folder);
   }catch(error){showToast(error.message)}
 }
@@ -200,6 +253,17 @@ async function removeNotebook(id){
   try{
     await api("/api/notebooks/"+encodeURIComponent(id),{method:"DELETE",headers:{"X-Requested-With":"XMLHttpRequest"}});
     await loadData();showToast("Caderno excluído");
+  }catch(error){showToast(error.message)}
+}
+async function removePdf(id){
+  const file=files.find(item=>item.id===id);
+  if(!file||!confirm(file.hasNotebook
+    ? `Excluir "${file.name}" e seu caderno vinculado? Cópias de segurança serão mantidas.`
+    : `Excluir "${file.name}"? Uma cópia de segurança será mantida.`))return;
+  try{
+    await api("/api/files/"+encodeURIComponent(id),{method:"DELETE",headers:{"X-Requested-With":"XMLHttpRequest"}});
+    selected.delete("pdf:"+id);
+    await loadData();showToast("PDF excluído com backup");
   }catch(error){showToast(error.message)}
 }
 function renderSelectionBar(){
@@ -283,7 +347,7 @@ window.addEventListener("drop",e=>{
   uploadFiles(e.dataTransfer.files,active.kind==="all"||active.kind==="none"?"":active.value);
 });
 
-document.getElementById("newFolderButton").onclick=async()=>{const parent=active.kind==="all"||active.kind==="none"?"":active.value;const nome=prompt(`Nome da nova pasta${parent?` dentro de "${parent}"`:""}`);if(!nome)return;try{await api("/api/folders",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"XMLHttpRequest"},body:JSON.stringify({nome,parent})});await loadData()}catch(error){showToast(error.message)}};
+document.getElementById("newFolderButton").onclick=async()=>{const parent=active.kind==="all"||active.kind==="none"?"":active.value;const nome=prompt(`Nome da nova pasta${parent?` dentro de "${parent}"`:""}`);if(!nome)return;try{await api("/api/folders",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"XMLHttpRequest"},body:JSON.stringify({nome,parent})});if(parent)expandFolderPath(parent);await loadData()}catch(error){showToast(error.message)}};
 document.getElementById("newNotebook").onclick=async()=>{const pasta=active.kind==="all"||active.kind==="none"?"":active.value;try{const n=await api("/api/notebooks",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"XMLHttpRequest"},body:JSON.stringify({tipo:"livre",titulo:"Caderno sem titulo",pasta})});location.href="/caderno.html?id="+encodeURIComponent(n.id)}catch(error){showToast(error.message)}};
 
 document.getElementById("importDisciplinesButton").onclick=()=>document.getElementById("importDialog").showModal();

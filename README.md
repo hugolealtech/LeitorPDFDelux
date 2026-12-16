@@ -45,6 +45,8 @@ PDFs com caderno aparecem agrupados na mesma linha como **Caderno integrado**. O
 
 Com uma pasta selecionada, **Nova pasta** cria uma subpasta nela. O menu de ações da pasta permite excluir sem digitar uma palavra de confirmação; por segurança, só pastas vazias podem ser excluídas. Use **Excluir caderno** na linha do caderno, com confirmação simples. Cadernos excluídos ficam em backup; se for um caderno integrado, o PDF continua disponível e o leitor oferece criar outro.
 
+Use **Excluir PDF** para remover uma apostila da biblioteca. Se houver um caderno integrado, ele também será excluído; o PDF e o caderno ficam preservados em backups. A exclusão exige confirmação simples.
+
 Em celulares, arrastar PDFs pode variar conforme o navegador e o sistema. O menu de movimento funciona por toque e teclado. A divisória é persistida e pode ser operada pelas setas esquerda/direita.
 
 ### Permissoes no Docker
@@ -80,6 +82,8 @@ Renomear/substituir: se o arquivo registrado desaparecer, ele vira orfao na bibl
 ## Cadernos
 
 Os cadernos sao JSON em `data/cadernos/<id>.json`; a versao resolve conflitos entre dispositivos. O autosave ocorre com debounce de 800 ms e o texto usa sanitizacao no cliente e no servidor. Desenhos sao vetores JSON, nao bitmaps.
+
+O editor Caderno 2.0 oferece formatação de texto, cores e marca-texto, páginas marcadas, quadros de desenho, exportação e exclusão individual de páginas (a última página é mantida). O estado de salvamento é anunciado e atualizado ao carregar ou salvar.
 
 ## Busca
 
