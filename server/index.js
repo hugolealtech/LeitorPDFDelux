@@ -14,6 +14,7 @@ const { listFiles, findFile, loadRegistry, saveRegistry, safeRelative } = requir
 const { newNotebook, getNotebook, putNotebook, listNotebooks, rebuildSearchIndex, stripHtml } = require("./notebooks");
 const { normalizeFolder, processUploadedFile } = require("./upload");
 const disciplines = require("./disciplines");
+const fileMoves = require("./moves");
 
 const app = express();
 const port = Number(process.env.PORT || 8096);
@@ -142,6 +143,29 @@ app.use("/vendor", express.static(path.join(__dirname, "..", "public", "vendor")
 
 app.get("/api/files", async (req, res, next) => {
   try { res.json(await listFiles()); } catch (e) { next(e); }
+});
+
+app.post("/api/files/move", writeLimit, async (req, res, next) => {
+  if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
+  try {
+    const apostilasDir = path.resolve(process.env.APOSTILAS_DIR || APOSTILAS);
+    const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
+    const policy = ["manter ambos", "substituir", "ignorar"].includes(String(req.body?.conflito).toLowerCase()) ? String(req.body.conflito).toLowerCase() : "manter ambos";
+    const response = await fileMoves.moveFiles({ ids: req.body?.ids, destination: req.body?.destino, policy, apostilasDir, dataDir });
+    const moved = response.arquivos.filter(item => item.sucesso).length;
+    for (const item of response.arquivos) console.log(JSON.stringify({ level: "info", event: "file_move", id: item.id, resultado: item.sucesso ? "movido" : (item.ignorado ? "ignorado" : "erro") }));
+    res.json({ movidos: moved, ...response });
+  } catch (e) { if (e.code) return error(res, 400, e.code, e.message); next(e); }
+});
+
+app.post("/api/files/move/undo", writeLimit, async (req, res, next) => {
+  if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
+  try {
+    const apostilasDir = path.resolve(process.env.APOSTILAS_DIR || APOSTILAS);
+    const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
+    const response = await fileMoves.undoMove({ undoToken: req.body?.undoToken, apostilasDir, dataDir });
+    res.json(response);
+  } catch (e) { if (e.code) return error(res, 400, e.code, e.message); next(e); }
 });
 
 app.post("/api/files/upload", writeLimit, async (req, res, next) => {
@@ -288,6 +312,25 @@ app.put("/api/notebooks/:id", writeLimit, async (req, res, next) => {
     if (e.code === "VERSION_CONFLICT") return res.status(409).json({ code: "VERSION_CONFLICT", message: "O caderno mudou em outro dispositivo", current: e.current });
     next(e);
   }
+});
+
+app.post("/api/notebooks/move", writeLimit, async (req, res, next) => {
+  if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
+  try {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const destination = String(req.body?.destino == null ? "" : req.body.destino);
+    const results = [];
+    for (const id of ids) {
+      const notebook = await getNotebook(id);
+      if (!notebook || notebook.tipo !== "livre") {
+        results.push({ id, sucesso: false, codigo: "NOTEBOOK_NOT_FOUND", mensagem: "Caderno livre nao encontrado" });
+        continue;
+      }
+      const updated = await putNotebook(id, { ...notebook, pasta: destination, versao: notebook.versao });
+      results.push({ id, sucesso: true, movido: true, destino: updated.pasta });
+    }
+    res.json({ cadernos: results });
+  } catch (e) { next(e); }
 });
 
 app.delete("/api/notebooks/:id", writeLimit, async (req, res, next) => {

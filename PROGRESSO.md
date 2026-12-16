@@ -48,3 +48,9 @@
         - Resultado: criado o modelo `disciplinas.json`, prévia multipart, confirmação idempotente, normalização segura e CRUD de pastas.
         - Verificacoes executadas:
           - `npm test`: passou, incluindo fixture com 15 disciplinas, repetição, pasta preexistente, nome malicioso e renomeação de PDF vinculado por UUID.
+
+          ## Fase 2 — Movimentacao de arquivos
+          - Data: 2026-12-16
+          - Resultado: criado o lote de movimentação por UUID, manter ambos/substituir/ignorar, desfazer com 10 minutos e movimentação lógica de cadernos livres.
+          - Verificacoes executadas:
+            - `npm test`: passou, incluindo mover vários conceitos por UUID, conflitos, backup na substituição e origem ocupada no desfazer.

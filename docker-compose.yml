@@ -14,6 +14,7 @@ services:
       MAX_FOLDER_DEPTH: "${MAX_FOLDER_DEPTH:-3}"
       MIN_FREE_DISK_MB: "${MIN_FREE_DISK_MB:-100}"
       UPLOAD_CONCURRENCY: "${UPLOAD_CONCURRENCY:-2}"
+      MAX_IMPORT_JSON_MB: "${MAX_IMPORT_JSON_MB:-25}"
     ports:
       - "${PORT:-8096}:${PORT:-8096}"
     volumes:

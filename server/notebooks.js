@@ -9,7 +9,7 @@ function newNotebook(type = "livre", arquivoId = null) {
   const now = new Date().toISOString();
   return {
     id: randomUUID(), tipo: type, arquivoId, titulo: type === "livre" ? "Caderno sem titulo" : "Caderno da apostila",
-    etiquetas: [], criadoEm: now, atualizadoEm: now, versao: 1,
+    etiquetas: [], pasta: "", criadoEm: now, atualizadoEm: now, versao: 1,
     paginas: [{ id: randomUUID(), titulo: "Pagina 1", html: "", quadros: {} }]
   };
 }
