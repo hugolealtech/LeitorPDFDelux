@@ -7,30 +7,38 @@
 <body>
   <header><h1>Leitor de Apostilas</h1><button id="theme">Tema</button></header>
   <main>
-    <section id="apostilasSection">
-      <h2>Apostilas</h2>
-      <div class="upload-tools">
-        <button id="addPdfButton" data-testid="adicionar-pdfs" type="button">Adicionar PDFs</button>
-        <input id="pdfInput" data-testid="seletor-pdfs" type="file" accept="application/pdf,.pdf" multiple hidden>
-        <label for="folderSelect">Pasta de destino</label>
-        <select id="folderSelect" data-testid="pasta-destino">
-          <option value="">Raiz</option>
-        </select>
-        <input id="newFolder" data-testid="nova-pasta" type="text" placeholder="Nova pasta (opcional)" autocomplete="off">
-      </div>
-      <div id="dropZone" data-testid="zona-soltar" class="drop-zone" tabindex="0" role="button" aria-label="Soltar PDFs ou usar o botao Adicionar PDFs">
-        Arraste PDFs aqui ou clique em Adicionar PDFs
-      </div>
-      <div id="uploadQueue" data-testid="fila-envio" aria-live="polite"></div>
-      <div id="uploadSummary" data-testid="resumo-envio" aria-live="polite"></div>
-      <div id="files"></div>
-    </section>
-    <section>
-      <h2>Cadernos livres</h2>
-      <button id="newNotebook">Novo caderno</button>
-      <div id="notebooks"></div>
-    </section>
-    <section><h2>Busca</h2><input id="search" placeholder="Buscar em todos os cadernos"><div id="results"></div></section>
+    <button id="mobileFolders" class="mobile-folder-button" data-testid="abrir-pastas" type="button">Pastas</button>
+    <div class="library-layout" id="libraryLayout">
+      <aside class="folder-column" id="folderColumn" data-testid="coluna-pastas" aria-label="Pastas">
+        <div class="folder-actions">
+          <button id="newFolderButton" data-testid="nova-pasta" type="button">Nova pasta</button>
+          <button id="importDisciplinesButton" data-testid="importar-disciplinas" type="button">Importar disciplinas</button>
+        </div>
+        <nav id="folders" data-testid="lista-pastas" aria-label="Lista de pastas"></nav>
+      </aside>
+      <div class="library-splitter" id="librarySplitter" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Redimensionar pastas"></div>
+      <section class="library-detail" id="libraryDetail" data-testid="painel-detalhe">
+        <header class="detail-header">
+          <div><h2 id="activeFolderTitle">Todas as apostilas</h2><small id="activeFolderCounts"></small></div>
+          <div class="detail-actions">
+            <button id="addPdfButton" data-testid="adicionar-pdfs" type="button">Adicionar PDFs</button>
+            <input id="pdfInput" data-testid="seletor-pdfs" type="file" accept="application/pdf,.pdf" multiple hidden>
+            <button id="newNotebook" data-testid="novo-caderno" type="button">Novo caderno</button>
+          </div>
+        </header>
+        <div class="detail-tools">
+          <input id="localFilter" data-testid="filtrar-biblioteca" type="search" placeholder="Filtrar nesta pasta">
+          <select id="sortFiles" data-testid="ordenar-biblioteca" aria-label="Ordenar">
+            <option value="name">Nome</option><option value="mtime">Mais recente</option><option value="size">Tamanho</option>
+          </select>
+        </div>
+        <div id="dropZone" data-testid="zona-soltar" class="drop-zone" tabindex="0" role="button" aria-label="Soltar PDFs para a pasta ativa">Solte PDFs aqui</div>
+        <div id="uploadQueue" data-testid="fila-envio" aria-live="polite"></div>
+        <div id="uploadSummary" data-testid="resumo-envio" aria-live="polite"></div>
+        <div id="libraryItems" data-testid="lista-itens"></div>
+        <section class="global-search"><h2>Busca</h2><input id="search" placeholder="Buscar em todos os cadernos"><div id="results"></div></section>
+      </section>
+    </div>
   </main>
   <dialog id="conflictDialog" data-testid="dialogo-conflito" aria-labelledby="conflictTitle">
     <form method="dialog">
@@ -45,6 +53,20 @@
         <button id="conflictConfirm" value="confirm">Confirmar</button>
       </menu>
     </form>
+  </dialog>
+  <dialog id="importDialog" data-testid="dialogo-importar-disciplinas" aria-labelledby="importTitle">
+    <h2 id="importTitle">Importar disciplinas</h2>
+    <input id="disciplineFile" data-testid="arquivo-disciplinas" type="file" accept="application/json,.json">
+    <div id="importPreview" data-testid="previa-disciplinas"></div>
+    <menu><button id="importCancel" type="button">Cancelar</button><button id="importConfirm" data-testid="confirmar-importacao" type="button">Criar selecionadas</button></menu>
+  </dialog>
+  <dialog id="moveDialog" data-testid="dialogo-mover" aria-labelledby="moveTitle">
+    <h2 id="moveTitle">Mover para…</h2>
+    <input id="moveFolderFilter" data-testid="filtrar-pastas-mover" type="search" placeholder="Buscar pasta">
+    <select id="moveDestination" data-testid="destino-mover"></select>
+    <label for="movePolicy">Se houver conflito</label>
+    <select id="movePolicy" data-testid="politica-mover"><option value="manter ambos">Manter ambos</option><option value="substituir">Substituir</option><option value="ignorar">Ignorar</option></select>
+    <menu><button id="moveCancel" type="button">Cancelar</button><button id="moveConfirm" data-testid="confirmar-mover" type="button">Mover</button></menu>
   </dialog>
   <script src="/app.js"></script>
 </body>

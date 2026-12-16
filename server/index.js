@@ -299,7 +299,7 @@ function sanitizeNotebook(body) {
 }
 
 app.post("/api/notebooks", writeLimit, async (req, res, next) => {
-  try { const notebook = await putNotebook(randomId(), sanitizeNotebook({ ...newNotebook(req.body?.tipo || "livre", req.body?.arquivoId || null), titulo: req.body?.titulo || "Caderno sem titulo" })); res.status(201).json(notebook); }
+  try { const notebook = await putNotebook(randomId(), sanitizeNotebook({ ...newNotebook(req.body?.tipo || "livre", req.body?.arquivoId || null), titulo: req.body?.titulo || "Caderno sem titulo", pasta: req.body?.pasta || "" })); res.status(201).json(notebook); }
   catch (e) { next(e); }
 });
 function randomId() { return require("crypto").randomUUID(); }

@@ -54,3 +54,10 @@
           - Resultado: criado o lote de movimentação por UUID, manter ambos/substituir/ignorar, desfazer com 10 minutos e movimentação lógica de cadernos livres.
           - Verificacoes executadas:
             - `npm test`: passou, incluindo mover vários conceitos por UUID, conflitos, backup na substituição e origem ocupada no desfazer.
+
+## Fase 3 — Novo layout da biblioteca
+- Data: 2026-12-16
+- Resultado: biblioteca mestre-detalhe com coluna pastas, divisória persistida, gaveta móvel, pastas virtuais, filtro/ordenação e lista combinada de PDFs/cadernos.
+- Verificacoes executadas:
+            - `npm run test:all`: passou, incluindo E2E desktop/mobile existente com upload.
+            - Sintaxe de `public/app.js` validada com `node -c`.
