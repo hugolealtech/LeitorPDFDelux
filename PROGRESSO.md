@@ -106,3 +106,4 @@
   - `npm run test:all`: passou, 17 testes unitarios e E2E em diretorios temporarios, incluindo exclusao, backup, mover caderno integrado, criar subpasta e arrastar PDF para ela.
   - `git diff --check` e `node -c` nos scripts alterados: passaram.
   - E2E reserva uma porta temporaria para não colidir com uma instancia em execucao.
+  - `docker compose up -d --build`: passou; container ficou `healthy`, `/health` retornou `{"status":"ok"}` e os assets atualizados foram servidos na porta 8096.
