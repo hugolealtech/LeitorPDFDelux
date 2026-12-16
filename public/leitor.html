@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Leitor</title>
+<link rel="stylesheet" href="/app.css"><style>
+.reader-layout{height:calc(100vh - 56px);display:flex}.pdf-pane{flex:1;min-width:260px}.notebook-pane{width:40%;min-width:280px;border-left:1px solid #aaa}.reader-layout iframe{width:100%;height:100%;border:0}.splitter{width:7px;cursor:col-resize;background:#ddd}.mobile-toggle{display:none}@media(max-width:800px){.reader-layout{flex-direction:column}.pdf-pane{height:65%}.notebook-pane{width:100%!important;height:35%;border-left:0;border-top:1px solid #aaa}.splitter{display:none}}
+</style></head>
+<body>
+<header><a href="/">Voltar</a><h1 id="title">Apostila</h1><button id="mark">Marcar página</button></header>
+<div class="reader-layout"><div class="pdf-pane"><iframe id="pdf" title="PDF"></iframe></div><div class="splitter" id="splitter"></div><div class="notebook-pane"><iframe id="notebook" title="Caderno"></iframe></div></div>
+<script>
+const id=new URL(location.href).searchParams.get("id");
+const width=localStorage.getItem("notebookWidth");
+if(width)document.querySelector(".notebook-pane").style.width=width+"px";
+fetch("/api/files").then(r=>r.json()).then(files=>{const f=files.find(x=>x.id===id);if(f){title.textContent=f.name;pdf.src="/pdfjs/web/viewer.html?file="+encodeURIComponent("/api/files/"+id+"/content")}})
+fetch("/api/files/"+encodeURIComponent(id)+"/notebook").then(r=>r.json()).then(n=>{notebook.src="/caderno.html?id="+encodeURIComponent(n.id)+"&embedded=1"});
+fetch("/api/files/"+encodeURIComponent(id)+"/state").then(r=>r.json()).then(s=>{setTimeout(()=>postPage(s.page),600)});
+function postPage(page){try{pdf.contentWindow.postMessage({type:"goToPage",page},"*")}catch(e){}}
+mark.onclick=()=>{try{const app=pdf.contentWindow.PDFViewerApplication;const page=app?.page||1;notebook.contentWindow.postMessage({type:"markPage",page},"*")}catch(e){notebook.contentWindow.postMessage({type:"markPage",page:1},"*")}};
+window.addEventListener("message",e=>{
+  if(e.data?.type==="pageChanged")fetch("/api/files/"+encodeURIComponent(id)+"/state",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({page:e.data.page})});
+  if(e.data?.type==="goToPdfPage")postPage(e.data.page);
+});
+const split=document.getElementById("splitter"),pane=document.querySelector(".notebook-pane");let dragging=false;
+split.onpointerdown=()=>dragging=true;window.onpointerup=()=>dragging=false;
+window.onpointermove=e=>{if(dragging){const w=Math.max(280,innerWidth-e.clientX);pane.style.width=w+"px";localStorage.setItem("notebookWidth",w)}};
+</script></body></html>

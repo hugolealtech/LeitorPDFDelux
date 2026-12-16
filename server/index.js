@@ -1,0 +1,258 @@
+const express = require("express");
+const helmet = require("helmet");
+const rateLimit = require("express-rate-limit");
+const fs = require("fs");
+const fsp = fs.promises;
+const path = require("path");
+const { PDFDocument } = require("pdf-lib");
+const JSZip = require("jszip");
+const TurndownService = require("turndown");
+
+const { ROOT, APOSTILAS, EXPORTACAO, ensureDir, atomicWrite, copyBackup, etag, readJson } = require("./storage");
+const { listFiles, findFile, loadRegistry, saveRegistry, safeRelative } = require("./files");
+const { newNotebook, getNotebook, putNotebook, listNotebooks, rebuildSearchIndex, stripHtml } = require("./notebooks");
+
+const app = express();
+const port = Number(process.env.PORT || 8096);
+app.disable("x-powered-by");
+app.use(helmet({ contentSecurityPolicy: false }));
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  next();
+});
+if (process.env.AUTH_TOKEN) {
+  app.use((req, res, next) => {
+    const [scheme, token] = (req.headers.authorization || "").split(" ");
+    if (scheme === "Bearer" && token === process.env.AUTH_TOKEN) return next();
+    res.setHeader("WWW-Authenticate", 'Bearer realm="Leitor de Apostilas"');
+    res.status(401).json({ code: "UNAUTHORIZED", message: "Autenticacao necessaria" });
+  });
+}
+app.use("/api", express.json({ limit: "12mb" }));
+const writeLimit = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false });
+
+function error(res, status, code, message) { res.status(status).json({ code, message }); }
+
+app.get("/health", (req, res) => res.status(200).json({ status: "ok" }));
+
+app.use("/pdfjs", express.static(path.join(__dirname, "..", "public", "pdfjs"), {
+  setHeaders(res, file) {
+    if (file.endsWith(".mjs")) res.setHeader("Content-Type", "text/javascript");
+    if (file.endsWith(".wasm")) res.setHeader("Content-Type", "application/wasm");
+  }
+}));
+app.use("/vendor", express.static(path.join(__dirname, "..", "public", "vendor")));
+
+app.get("/api/files", async (req, res, next) => {
+  try { res.json(await listFiles()); } catch (e) { next(e); }
+});
+
+app.get("/api/files/:id/content", async (req, res, next) => {
+  try {
+    const found = await findFile(req.params.id);
+    if (!found) return error(res, 404, "FILE_NOT_FOUND", "Apostila nao encontrada");
+    const content = await fsp.readFile(found.full);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `inline; filename="${path.basename(found.full).replace(/["\r\n]/g, "_")}"`);
+    res.setHeader("ETag", etag(content));
+    res.setHeader("Accept-Ranges", "bytes");
+    const range = req.headers.range;
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (!match) return error(res, 416, "INVALID_RANGE", "Range invalido");
+      const start = match[1] ? Number(match[1]) : 0;
+      const end = match[2] ? Number(match[2]) : content.length - 1;
+      if (start > end || end >= content.length) return error(res, 416, "INVALID_RANGE", "Range invalido");
+      res.status(206).setHeader("Content-Range", `bytes ${start}-${end}/${content.length}`);
+      return res.send(content.subarray(start, end + 1));
+    }
+    res.send(content);
+  } catch (e) { next(e); }
+});
+
+app.put("/api/files/:id/content", writeLimit, express.raw({ type: "application/pdf", limit: `${process.env.MAX_PDF_SIZE_MB || 200}mb` }), async (req, res, next) => {
+  try {
+    const found = await findFile(req.params.id);
+    if (!found) return error(res, 404, "FILE_NOT_FOUND", "Apostila nao encontrada");
+    const current = await fsp.readFile(found.full);
+    const currentTag = etag(current);
+    const ifMatch = req.headers["if-match"];
+    if (!ifMatch || (!ifMatch.split(",").map(s => s.trim()).includes("*") && ifMatch.trim() !== currentTag)) {
+      return error(res, 412, "CONFLICT", "O arquivo mudou desde que foi aberto");
+    }
+    if (!req.body || req.body.length < 5 || !req.body.subarray(0, 5).toString("ascii").startsWith("%PDF-")) {
+      return error(res, 400, "INVALID_PDF", "Arquivo nao possui assinatura PDF valida");
+    }
+    try { await PDFDocument.load(req.body, { updateMetadata: false }); }
+    catch (e) { return error(res, 400, "INVALID_PDF", "O PDF nao pode ser aberto"); }
+    await copyBackup(ROOT, req.params.id, current);
+    const temp = `${found.full}.${process.pid}.${Date.now()}.tmp`;
+    const handle = await fsp.open(temp, "w", 0o600);
+    try { await handle.writeFile(req.body); await handle.sync(); } finally { await handle.close(); }
+    await fsp.rename(temp, found.full);
+    const tag = etag(req.body);
+    res.setHeader("ETag", tag);
+    res.json({ ok: true, etag: tag });
+  } catch (e) { if (e.type === "entity.too.large") return error(res, 413, "PDF_TOO_LARGE", "PDF excede o tamanho permitido"); next(e); }
+});
+
+app.get("/api/notebooks", async (req, res, next) => { try { res.json(await listNotebooks()); } catch (e) { next(e); } });
+
+app.get("/api/notebooks/:id", async (req, res, next) => {
+  try {
+    const notebook = await getNotebook(req.params.id);
+    if (!notebook) return error(res, 404, "NOTEBOOK_NOT_FOUND", "Caderno nao encontrado");
+    res.json(notebook);
+  } catch (e) { next(e); }
+});
+
+function sanitizeNotebook(body) {
+  if (!body || typeof body !== "object") throw new Error("Caderno invalido");
+  const text = JSON.stringify(body);
+  if (Buffer.byteLength(text, "utf8") > 12 * 1024 * 1024) throw new Error("Caderno excede o limite");
+  if (body.paginas) for (const page of body.paginas) {
+    if (typeof page.html === "string") {
+      page.html = page.html
+        .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
+        .replace(/\son[a-z]+\s*=\s*(["']).*?\1/gi, "")
+        .replace(/\son[a-z]+\s*=\s*[^\s>]*/gi, "")
+        .replace(/<(?!\/?(b|strong|i|em|u|h1|h2|h3|p|div|br|ul|ol|li|span|blockquote|a|mark|canvas)(?:\s|>|\/))/gi, "<");
+    }
+  }
+  return body;
+}
+
+app.post("/api/notebooks", writeLimit, async (req, res, next) => {
+  try { const notebook = await putNotebook(randomId(), sanitizeNotebook({ ...newNotebook(req.body?.tipo || "livre", req.body?.arquivoId || null), titulo: req.body?.titulo || "Caderno sem titulo" })); res.status(201).json(notebook); }
+  catch (e) { next(e); }
+});
+function randomId() { return require("crypto").randomUUID(); }
+
+app.put("/api/notebooks/:id", writeLimit, async (req, res, next) => {
+  try {
+    const notebook = await putNotebook(req.params.id, sanitizeNotebook(req.body));
+    res.json(notebook);
+  } catch (e) {
+    if (e.code === "VERSION_CONFLICT") return res.status(409).json({ code: "VERSION_CONFLICT", message: "O caderno mudou em outro dispositivo", current: e.current });
+    next(e);
+  }
+});
+
+app.delete("/api/notebooks/:id", writeLimit, async (req, res, next) => {
+  try {
+    const file = path.join(ROOT, "cadernos", `${req.params.id}.json`);
+    await fsp.unlink(file).catch(() => {});
+    await rebuildSearchIndex();
+    res.status(204).end();
+  } catch (e) { next(e); }
+});
+
+app.get("/api/notebooks/:id/export", async (req, res, next) => {
+  try {
+    const notebook = await getNotebook(req.params.id);
+    if (!notebook) return error(res, 404, "NOTEBOOK_NOT_FOUND", "Caderno nao encontrado");
+    const zip = new JSZip();
+    const turndown = new TurndownService({ headingStyle: "atx", bulletListMarker: "-" });
+    let md = `# ${notebook.titulo}\n\n`;
+    for (const page of notebook.paginas || []) {
+      md += `## ${page.titulo}\n\n`;
+      md += turndown.turndown(page.html || "") + "\n\n";
+      for (const [qid, quadro] of Object.entries(page.quadros || {})) {
+        md += `![Quadro ${qid}](assets/${qid}.svg)\n\n`;
+        const traces = (quadro.tracos || []).map(t => {
+          const pts = (t.points || []).map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+          return `<polyline points="${pts}" fill="none" stroke="${t.cor || "#202020"}" stroke-width="${t.largura || 2}" opacity="${t.tool === "highlight" ? 0.35 : 1}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        }).join("");
+        zip.folder("assets").file(`${qid}.svg`, `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="${quadro.altura || 180}" viewBox="0 0 800 ${quadro.altura || 180}"><rect width="100%" height="100%" fill="white"/>${traces}</svg>`);
+      }
+    }
+    zip.file(`${notebook.titulo.replace(/[\\/:*?"<>|]/g, "_")}.md`, md);
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(notebook.titulo)}.zip"`);
+    res.send(await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }));
+  } catch (e) { next(e); }
+});
+
+app.get("/api/files/:id/notebook", async (req, res, next) => {
+  try {
+    const found = await findFile(req.params.id);
+    if (!found) return error(res, 404, "FILE_NOT_FOUND", "Apostila nao encontrada");
+    const registry = await loadRegistry();
+    const entry = Object.values(registry.files).find(item => item.id === req.params.id);
+    let notebook = null;
+    if (entry) {
+      const names = await fsp.readdir(path.join(ROOT, "cadernos")).catch(() => []);
+      for (const name of names) {
+        const item = await readJson(path.join(ROOT, "cadernos", name), null);
+        if (item?.tipo === "apostila" && item.arquivoId === req.params.id) { notebook = item; break; }
+      }
+    }
+    if (!notebook) notebook = await putNotebook(newNotebook("apostila", req.params.id).id, newNotebook("apostila", req.params.id));
+    res.json(notebook);
+  } catch (e) { next(e); }
+});
+
+app.post("/api/files/:id/notebook/link", writeLimit, async (req, res, next) => {
+  try {
+    const registry = await loadRegistry();
+    const target = Object.entries(registry.files).find(([, entry]) => entry.id === req.params.id);
+    if (!target) return error(res, 404, "FILE_NOT_FOUND", "Apostila nao encontrada");
+    const full = await safeRelative(req.body?.path);
+    if (!full) return error(res, 400, "INVALID_LINK", "Caminho PDF invalido");
+    const rel = path.relative(APOSTILAS, full).split(path.sep).join("/");
+    const current = registry.files[target[0]];
+    delete registry.files[target[0]];
+    registry.files[rel] = current;
+    await saveRegistry(registry);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.get("/api/search", async (req, res, next) => {
+  try {
+    const term = String(req.query.q || "").trim();
+    if (!term) return res.json([]);
+    const index = await readJson(path.join(ROOT, "indice-busca.json"), { notebooks: {} });
+    const needle = term.toLocaleLowerCase("pt-BR");
+    const results = [];
+    for (const [id, item] of Object.entries(index.notebooks)) {
+      for (const page of item.paginas) {
+        const hay = `${item.titulo} ${page.titulo} ${page.text}`.toLocaleLowerCase("pt-BR");
+        if (hay.includes(needle)) {
+          const pos = page.text.toLocaleLowerCase("pt-BR").indexOf(needle);
+          const start = pos >= 0 ? Math.max(0, pos - 40) : 0;
+          const snippet = page.text.slice(start, start + 180);
+          results.push({ notebookId: id, pageId: page.id, titulo: item.titulo, pagina: page.titulo, snippet });
+        }
+      }
+    }
+    res.json(results);
+  } catch (e) { next(e); }
+});
+
+app.post("/api/search/rebuild", writeLimit, async (req, res, next) => {
+  try { res.json(await rebuildSearchIndex()); } catch (e) { next(e); }
+});
+
+app.get("/api/files/:id/state", async (req, res, next) => {
+  const file = path.join(ROOT, "estado", `${req.params.id}.json`);
+  res.json(await readJson(file, { page: 1 }));
+});
+app.put("/api/files/:id/state", writeLimit, async (req, res, next) => {
+  try {
+    await ensureDir(path.join(ROOT, "estado"));
+    await atomicWrite(path.join(ROOT, "estado", `${req.params.id}.json`), JSON.stringify({ page: Number(req.body.page) || 1 }, null, 2));
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+app.use(express.static(path.join(__dirname, "..", "public")));
+app.use((error, req, res, next) => {
+  const status = error.status || (error.type === "entity.too.large" ? 413 : 500);
+  if (status >= 500) console.error(JSON.stringify({ level: "error", message: error.message }));
+  error(status === 413 ? res : res, status, error.code || "INTERNAL_ERROR", status >= 500 ? "Erro interno" : error.message);
+});
+
+ensureDir(APOSTILAS).then(() => ensureDir(ROOT)).then(() => rebuildSearchIndex()).then(() => {
+  app.listen(port, "0.0.0.0", () => console.log(JSON.stringify({ level: "info", message: "Leitor de Apostilas iniciado", port })));
+});

@@ -1,0 +1,19 @@
+# Progresso
+
+## Fase 0
+- Data: 2026-12-16
+- Ambiente: Node 22.22.1; npm 9.2.0; Docker 29.9.1; Docker Compose v5.
+- Porta 8096 escolhida porque 8095 ja estava ocupada.
+
+## Fases 1-11
+- Data: 2026-12-16
+- Resultado: implementacao inicial completa em Express, Docker Compose, pdf.js 5.4.149, API de arquivos/cadernos, busca local, exportacao ZIP/SVG e interface responsiva.
+- Verificacoes executadas:
+  - `npm test`: passou, 2 testes unitarios.
+  - `npm run test:e2e`: passou, criacao de caderno livre, preenchimento e busca basica.
+  - `npm run test:all`: passou.
+  - `/health`: retornou HTTP 200 e `{"status":"ok"}`.
+  - Range HTTP da API: retornou 206 com 100 bytes solicitados.
+  - `docker compose up -d --build`: passou apos adicionar `pdf-lib` como dependencia runtime.
+  - `docker compose ps`: container `healthy`.
+  - `npm audit --omit=dev`: 0 vulnerabilidades.

@@ -1,0 +1,23 @@
+services:
+  leitor:
+    build: .
+    restart: unless-stopped
+    environment:
+      PORT: "${PORT:-8096}"
+      APOSTILAS_DIR: /data/apostilas
+      DATA_DIR: /data/app
+      EXPORT_DIR: /data/exportacao
+      AUTH_TOKEN: "${AUTH_TOKEN:-}"
+      MAX_PDF_SIZE_MB: "${MAX_PDF_SIZE_MB:-200}"
+      BACKUP_RETENTION: "${BACKUP_RETENTION:-10}"
+    ports:
+      - "${PORT:-8096}:${PORT:-8096}"
+    volumes:
+      - ./apostilas:/data/apostilas
+      - ./data:/data/app
+      - ./exportacao:/data/exportacao
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8096)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

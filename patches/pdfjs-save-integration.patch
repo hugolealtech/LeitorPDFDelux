@@ -1,0 +1,6 @@
+--- a/public/pdfjs/web/viewer.html
++++ b/public/pdfjs/web/viewer.html
+@@
+     <div id="printContainer"></div>
++    <script type="module" src="/pdfjs/custom/save-to-server.js"></script>
+   </body>

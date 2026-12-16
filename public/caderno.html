@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Caderno</title>
+<script src="/vendor/dompurify.min.js"></script><script src="/vendor/turndown.js"></script><script src="/vendor/jszip.min.js"></script>
+<link rel="stylesheet" href="/app.css"><style>
+.notebook{padding:10px}.toolbar{display:flex;flex-wrap:wrap;gap:4px}.toolbar button{font-size:13px}.tabs{display:flex;gap:4px;overflow:auto}.tab{padding:6px;border:1px solid #aaa;border-radius:6px 6px 0 0}.tab.active{background:#dbeafe}.editor{min-height:180px;border:1px solid #ccc;padding:10px;overflow:auto}.status{float:right}.canvas-block{border:1px solid #aaa;margin:8px 0;max-width:100%;overflow:hidden}.canvas-block canvas{width:100%;height:180px;touch-action:none}.canvas-tools{display:flex;gap:4px;padding:4px}.page-mark{display:inline-block;background:#eef;padding:2px 5px;border-radius:4px;cursor:pointer}@media print{header,.toolbar,.tabs,.canvas-tools,.status{display:none!important}.editor{border:0}}
+</style></head>
+<body><div class="notebook">
+<div class="toolbar">
+<input id="title" aria-label="Titulo"><button data-cmd="bold"><b>N</b></button><button data-cmd="italic"><i>I</i></button><button data-cmd="underline"><u>S</u></button>
+<button data-cmd="formatBlock" data-value="h2">Titulo</button><button data-cmd="insertUnorderedList">Lista</button>
+<button data-highlight="#fff59d">Marca 1</button><button data-highlight="#a7f3d0">Marca 2</button><button data-highlight="#bfdbfe">Marca 3</button>
+<button id="removeHighlight">Sem cor</button><button id="addPage">+ Pagina</button><button id="addCanvas">+ Quadro</button><button id="print">Imprimir</button><button id="export">Exportar zip</button>
+<span class="status" id="status">Carregando</span></div>
+<div class="tabs" id="tabs"></div><div class="editor" id="editor" contenteditable="true"></div>
+</div>
+<script src="/notebook.js"></script></body></html>
