@@ -1,23 +1,70 @@
 const { spawn } = require("node:child_process");
 const { chromium } = require("playwright");
+const fsp = require("node:fs").promises;
+const os = require("node:os");
+const path = require("node:path");
+const { PDFDocument } = require("pdf-lib");
 
 main().catch(error => { console.error(error); process.exit(1); });
 async function main() {
-  const server = spawn(process.execPath, ["server/index.js"], { env: { ...process.env, PORT: "8096", APOSTILAS_DIR: "apostilas", DATA_DIR: "data" }, stdio: "inherit" });
+  const base = await fsp.mkdtemp(path.join(os.tmpdir(), "leitor-e2e-"));
+  const apostilasDir = path.join(base, "apostilas");
+  const dataDir = path.join(base, "data");
+  await fsp.mkdir(apostilasDir, { recursive: true });
+  await fsp.mkdir(dataDir, { recursive: true });
+  const port = 8096;
+  const server = spawn(process.execPath, ["server/index.js"], { env: { ...process.env, PORT: String(port), APOSTILAS_DIR: apostilasDir, DATA_DIR: dataDir }, stdio: "inherit" });
   await new Promise(r => setTimeout(r, 1200));
-  const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage();
-  await page.goto("http://127.0.0.1:8096/", { waitUntil: "networkidle" });
-  await page.click("#newNotebook");
-  await page.waitForLoadState("networkidle");
-  await page.fill("#title", "Caderno E2E");
-  await page.locator("#editor").fill("Termo pesquisavel");
-  await page.waitForTimeout(1200);
-  await page.goto("http://127.0.0.1:8096/");
-  await page.fill("#search", "pesquisavel");
-  await page.waitForTimeout(300);
-  if (!(await page.textContent("#results")).includes("Caderno E2E")) throw new Error("Busca E2E falhou");
-  await browser.close();
-  server.kill("SIGTERM");
-  console.log("E2E basico passou");
+  try {
+    const browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" });
+    await page.click("#newNotebook");
+    await page.waitForLoadState("networkidle");
+    await page.fill("#title", "Caderno E2E");
+    await page.locator("#editor").fill("Termo pesquisavel");
+    await page.waitForTimeout(1200);
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.fill("#search", "pesquisavel");
+    await page.waitForTimeout(300);
+    if (!(await page.textContent("#results")).includes("Caderno E2E")) throw new Error("Busca E2E falhou");
+
+    const pdf = await PDFDocument.create();
+    pdf.addPage([300, 300]).drawText("Upload E2E");
+    const pdfBytes = Buffer.from(await pdf.save());
+    await page.setInputFiles("#pdfInput", [
+      { name: "upload-um.pdf", mimeType: "application/pdf", buffer: pdfBytes },
+      { name: "upload-dois.pdf", mimeType: "application/pdf", buffer: pdfBytes }
+    ]);
+    await page.waitForFunction(() => document.querySelector("#uploadSummary")?.textContent.includes("2 enviado"));
+    await page.waitForFunction(() => document.querySelector("#files")?.textContent.includes("upload-um.pdf"));
+    if (!(await page.textContent("#files")).includes("upload-um.pdf")) throw new Error("Lista nao atualizou apos upload");
+
+    await page.evaluate(base64 => {
+      const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], "solto.pdf", { type: "application/pdf" }));
+      window.dispatchEvent(new DragEvent("drop", { dataTransfer: transfer, bubbles: true, cancelable: true }));
+    }, pdfBytes.toString("base64"));
+    await page.waitForFunction(() => document.querySelector("#uploadSummary")?.textContent.includes("3 enviado"));
+
+    await page.setInputFiles("#pdfInput", { name: "upload-um.pdf", mimeType: "application/pdf", buffer: pdfBytes });
+    await page.waitForSelector("#conflictDialog[open]");
+    await page.check('input[name="conflictPolicy"][value="substituir"]');
+    await page.click("#conflictConfirm");
+    await page.waitForFunction(() => document.querySelector("#uploadSummary")?.textContent.includes("4 enviado"));
+
+    await page.setInputFiles("#pdfInput", { name: "arquivo.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
+    await page.waitForFunction(() => document.querySelector("#uploadSummary")?.textContent.includes("com erro"));
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload({ waitUntil: "networkidle"});
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+    if (overflow) throw new Error("Rolagem horizontal no celular");
+    await browser.close();
+  } finally {
+    server.kill("SIGTERM");
+    await fsp.rm(base, { recursive: true, force: true });
+  }
+  console.log("E2E basico e upload passaram");
 }

@@ -7,7 +7,24 @@
 <body>
   <header><h1>Leitor de Apostilas</h1><button id="theme">Tema</button></header>
   <main>
-    <section><h2>Apostilas</h2><div id="files"></div></section>
+    <section id="apostilasSection">
+      <h2>Apostilas</h2>
+      <div class="upload-tools">
+        <button id="addPdfButton" data-testid="adicionar-pdfs" type="button">Adicionar PDFs</button>
+        <input id="pdfInput" data-testid="seletor-pdfs" type="file" accept="application/pdf,.pdf" multiple hidden>
+        <label for="folderSelect">Pasta de destino</label>
+        <select id="folderSelect" data-testid="pasta-destino">
+          <option value="">Raiz</option>
+        </select>
+        <input id="newFolder" data-testid="nova-pasta" type="text" placeholder="Nova pasta (opcional)" autocomplete="off">
+      </div>
+      <div id="dropZone" data-testid="zona-soltar" class="drop-zone" tabindex="0" role="button" aria-label="Soltar PDFs ou usar o botao Adicionar PDFs">
+        Arraste PDFs aqui ou clique em Adicionar PDFs
+      </div>
+      <div id="uploadQueue" data-testid="fila-envio" aria-live="polite"></div>
+      <div id="uploadSummary" data-testid="resumo-envio" aria-live="polite"></div>
+      <div id="files"></div>
+    </section>
     <section>
       <h2>Cadernos livres</h2>
       <button id="newNotebook">Novo caderno</button>
@@ -15,6 +32,20 @@
     </section>
     <section><h2>Busca</h2><input id="search" placeholder="Buscar em todos os cadernos"><div id="results"></div></section>
   </main>
+  <dialog id="conflictDialog" data-testid="dialogo-conflito" aria-labelledby="conflictTitle">
+    <form method="dialog">
+      <h2 id="conflictTitle">Conflito de nome</h2>
+      <p id="conflictMessage"></p>
+      <label><input type="radio" name="conflictPolicy" value="manter ambos" checked> Manter ambos</label>
+      <label><input type="radio" name="conflictPolicy" value="substituir"> Substituir</label>
+      <label><input type="radio" name="conflictPolicy" value="ignorar"> Ignorar</label>
+      <label><input id="applyAll" type="checkbox" checked> Aplicar a todos</label>
+      <menu>
+        <button id="conflictCancel" value="cancel">Cancelar</button>
+        <button id="conflictConfirm" value="confirm">Confirmar</button>
+      </menu>
+    </form>
+  </dialog>
   <script src="/app.js"></script>
 </body>
 </html>

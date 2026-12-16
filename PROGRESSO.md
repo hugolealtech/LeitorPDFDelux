@@ -24,3 +24,11 @@
   - Verificacoes executadas:
     - `npm test`: passou, 8 testes incluindo upload múltiplo multipart em diretório temporário isolado.
     - Diretórios temporários usados em todos os testes novos; nenhum teste escreveu em `./data` ou `./apostilas`.
+
+    ## Fase 2 — Interface de envio
+    - Data: 2026-12-16
+    - Resultado: adicionados botão múltiplo, zona de arrastar-e-soltar, pasta destino, fila com progresso/cancelamento/repetição, diálogo de conflito e atualização da biblioteca.
+    - Verificacoes executadas:
+      - `npm run test:e2e`: passou com Playwright em diretórios temporários.
+      - Desktop 1440x900: seleção múltipla, arrastar-e-soltar, conflito substituir e inválido passaram.
+      - Mobile 390x844: página recarregada sem rolagem horizontal.
