@@ -320,6 +320,20 @@ dialog [hidden] { display:none!important; }
 .dark .upload-item { background:var(--surface); }
 .dark .detail-actions button:first-child, .dark .folder-actions button:first-child, .dark dialog menu button:last-child { background:var(--primary); color:#fff; }
 
+@media (max-width: 480px) {
+  html, body { max-width:100%; overflow-x:hidden; }
+  .detail-header { display:grid; grid-template-columns:1fr 1fr; align-items:end; }
+  .detail-header h2, .detail-header small { grid-column:1/-1; }
+  .detail-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-column:1/-1; }
+  .detail-actions button { width:100%; }
+  .detail-tools { display:flex; flex-direction:column; gap:6px; }
+  .detail-tools input, .detail-tools select { width:100%; min-width:0; }
+  dialog { width:min(560px,calc(100vw - 24px)); max-width:none; }
+  dialog menu { display:flex; flex-direction:row; }
+  dialog menu button { flex:1; width:auto; }
+  input, select, textarea { font-size:16px!important; }
+}
+
 @media (max-width: 800px) {
   body > header { height: 56px; padding: 0 12px; }
   main { min-height: calc(100vh - 56px); padding: 8px; }
