@@ -113,7 +113,7 @@ async function moveFiles({ ids, destination, policy = "manter ambos", apostilasD
       delete registry.files[oldRel];
       registry.files[finalRel] = { ...found[1], id, path: finalRel };
       await atomicWrite(registryFile, JSON.stringify(registry, null, 2));
-      reverse.push({ id, origin: oldRel, final: finalRel });
+      reverse.push({ id, origin: oldRel, final: finalRel, entry: { ...found[1] } });
       results.push({ id, sucesso: true, movido: true, nomeFinal: finalName, destino: dest, from: oldRel, to: finalRel });
     } catch (error) {
       results.push({ id, sucesso: false, codigo: error.code || "MOVE_ERROR", mensagem: error.message || "Falha ao mover arquivo" });
@@ -147,7 +147,7 @@ async function undoMove({ undoToken, apostilasDir, dataDir }) {
     await ensureDir(path.dirname(originFull));
     await atomicMove(finalFull, originFull);
     delete registry.files[item.final];
-    registry.files[item.origin] = { id: item.id, path: item.origin };
+    registry.files[item.origin] = { ...(item.entry || {}), id: item.id, path: item.origin };
     results.push({ id: item.id, sucesso: true, desfeito: true });
   }
   await atomicWrite(registryFile, JSON.stringify(registry, null, 2));

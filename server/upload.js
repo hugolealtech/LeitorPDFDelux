@@ -4,6 +4,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { randomUUID } = require("crypto");
 const { ensureDir, atomicWrite, copyBackup, etag, readJson } = require("./storage");
+const { compressPdfBuffer } = require("./compression");
 
 let registryWriteQueue = Promise.resolve();
 function withRegistryLock(action) {
@@ -70,7 +71,14 @@ async function sha256File(file) {
   return hash.digest("hex");
 }
 
-async function findDuplicate(hash, apostilasDir) {
+async function findDuplicate(hash, apostilasDir, dataDir) {
+  if (dataDir) {
+    const registry = await readJson(path.join(dataDir, "registro.json"), { files: {} });
+    for (const [relative, entry] of Object.entries(registry.files || {})) {
+      const registeredPath = path.join(apostilasDir, ...relative.split("/"));
+      if (entry.sha256Original === hash && await fsp.access(registeredPath).then(() => true, () => false)) return registeredPath;
+    }
+  }
   for (const file of await walkPdfs(apostilasDir)) {
     if (await sha256File(file) === hash) return file;
   }
@@ -79,7 +87,12 @@ async function findDuplicate(hash, apostilasDir) {
 
 async function validatePdf(tempPath) {
   let pdfjs;
-  try { pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs"); }
+  try {
+    if (typeof Promise.withResolvers !== "function") {
+      Object.defineProperty(Promise, "withResolvers", { configurable: true, writable: true, value() { let resolve, reject; const promise = new Promise((res, rej) => { resolve = res; reject = rej; }); return { promise, resolve, reject }; } });
+    }
+    pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  }
   catch (error) { throw Object.assign(new Error("PDF.js indisponivel no servidor"), { code: "PDF_VALIDATION_UNAVAILABLE" }); }
   try {
     const task = pdfjs.getDocument({ url: tempPath, disableWorker: true, isEvalSupported: false });
@@ -151,7 +164,7 @@ async function streamFile(fileStream, tempPath, limitBytes) {
   return { size, signature: signature.toString("ascii"), sha256 };
 }
 
-async function processUploadedFile({ fileStream, originalName, apostilasDir, dataDir, folderParts = [], policy = "manter ambos", limitBytes, minimumFreeBytes, statfs }) {
+async function processUploadedFile({ fileStream, originalName, apostilasDir, dataDir, folderParts = [], policy = "manter ambos", limitBytes, minimumFreeBytes, statfs, compress = false }) {
   await ensureDir(apostilasDir);
   await ensureDiskSpace(apostilasDir, minimumFreeBytes, statfs);
   const destDir = path.join(apostilasDir, ...folderParts);
@@ -181,7 +194,30 @@ async function processUploadedFile({ fileStream, originalName, apostilasDir, dat
     throw error;
   }
   const hash = result.sha256;
-  const duplicatePath = await findDuplicate(hash, apostilasDir);
+  const originalSize = result.size;
+  let compressionInfo = { metodo: "original", motivo: "compactacao desativada" };
+  if (compress && originalSize <= Number(compress.maxBytes || Infinity)) {
+    let replacement;
+    try {
+      const available = await ensureDiskSpace(apostilasDir, Number(minimumFreeBytes || 0) + originalSize, statfs);
+      if (available < Number(minimumFreeBytes || 0) + originalSize) throw new Error("Espaco insuficiente para arquivo temporario de compactacao");
+      const source = await fsp.readFile(tempPath);
+      const compressed = await compressPdfBuffer(source, { nivel: compress.nivel, compressor: compress.compressor });
+      if (compressed.bytes.length < originalSize && compressed.pageCount > 0) {
+        replacement = `${tempPath}.compressed`;
+        const handle = await fsp.open(replacement, "wx", 0o600);
+        try { await handle.writeFile(compressed.bytes); await handle.sync(); } finally { await handle.close(); }
+        await fsp.rename(replacement, tempPath);
+        result.size = compressed.bytes.length;
+        compressionInfo = { metodo: compressed.method, economiaBytes: originalSize - result.size };
+      } else compressionInfo = { metodo: "original", motivo: "ja otimizado" };
+    } catch (failure) {
+      compressionInfo = { metodo: "original", motivo: failure?.code === "UPLOAD_COMPRESSION_TOO_LARGE" ? "limite de tamanho" : "falha na compactacao" };
+    } finally {
+      if (replacement) await fsp.rm(replacement, { force: true }).catch(() => {});
+    }
+  } else if (compress) compressionInfo = { metodo: "original", motivo: "limite de tamanho" };
+  const duplicatePath = await findDuplicate(hash, apostilasDir, dataDir);
   const duplicateRelative = duplicatePath ? path.relative(apostilasDir, duplicatePath).split(path.sep).join("/") : null;
   const name = normalizeName(originalName);
   return withRegistryLock(async () => {
@@ -228,12 +264,14 @@ async function processUploadedFile({ fileStream, originalName, apostilasDir, dat
     const finalContent = await fsp.readFile(finalPath);
     if (!registryId) registryId = randomUUID();
     const finalRelativeFromDisk = path.relative(apostilasDir, finalPath).split(path.sep).join("/");
-    registry.files[finalRelativeFromDisk] = { id: registryId, path: finalRelativeFromDisk };
+    const previousEntry = registry.files[finalRelativeFromDisk] || {};
+    registry.files[finalRelativeFromDisk] = { ...previousEntry, id: registryId, path: finalRelativeFromDisk, sha256Original: hash };
     await atomicWrite(registryFile, JSON.stringify(registry, null, 2));
     return {
       id: registryId, nome: path.basename(finalRelativeFromDisk), nomeFinal: path.basename(finalRelativeFromDisk),
       pasta: relFolder, tamanho: finalContent.length, size: finalContent.length,
-      etag: etag(finalContent), duplicadoDe: duplicateRelative
+      etag: etag(finalContent), duplicadoDe: duplicateRelative,
+      tamanhoOriginal: originalSize, tamanhoFinal: finalContent.length, compactacao: compressionInfo
     };
   });
 }

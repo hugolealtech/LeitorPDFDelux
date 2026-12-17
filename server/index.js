@@ -8,8 +8,6 @@ const { PDFDocument } = require("pdf-lib");
 const JSZip = require("jszip");
 const TurndownService = require("turndown");
 const Busboy = require("busboy");
-const os = require("node:os");
-const { spawn, spawnSync } = require("node:child_process");
 
 const { ROOT, APOSTILAS, EXPORTACAO, ensureDir, atomicWrite, copyBackup, etag, readJson } = require("./storage");
 const { listFiles, findFile, loadRegistry, saveRegistry, safeRelative } = require("./files");
@@ -17,6 +15,8 @@ const { newNotebook, getNotebook, putNotebook, deleteNotebook, linkedNotebookWas
 const { normalizeFolder, processUploadedFile } = require("./upload");
 const disciplines = require("./disciplines");
 const fileMoves = require("./moves");
+const { compressPdfBuffer, ghostscriptAvailable } = require("./compression");
+const { getThumbnail, removeThumbnail } = require("./thumbnails");
 
 const app = express();
 const port = Number(process.env.PORT || 8096);
@@ -36,43 +36,10 @@ if (process.env.AUTH_TOKEN) {
 }
 app.use("/api", express.json({ limit: "12mb" }));
 const writeLimit = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false });
-let compressionActive = false;
-const compressionQueue = [];
+const pendingNotebookDeletions = new Set();
+const pendingFileDeletions = new Set();
 
 function error(res, status, code, message) { res.status(status).json({ code, message }); }
-
-function ghostscriptAvailable() {
-  try { return spawnSync("gs", ["-v"], { stdio: "ignore", timeout: 5000 }).status === 0; }
-  catch (error) { return false; }
-}
-
-function runCompressionQueue(task) {
-  return new Promise((resolve, reject) => {
-    compressionQueue.push({ task, resolve, reject });
-    drainCompressionQueue();
-  });
-}
-
-async function drainCompressionQueue() {
-  if (compressionActive) return;
-  const next = compressionQueue.shift();
-  if (!next) return;
-  compressionActive = true;
-  try { next.resolve(await next.task()); }
-  catch (error) { next.reject(error); }
-  finally { compressionActive = false; drainCompressionQueue(); }
-}
-
-async function ghostscriptCompress(inputPath, outputPath, nivel) {
-  const profiles = { leve: "/printer", equilibrado: "/ebook", maximo: "/screen" };
-  const args = ["-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.6", `-dPDFSETTINGS=${profiles[nivel]}`, "-dSAFER", "-dNOPAUSE", "-dBATCH", "-dQUIET", "-dDetectDuplicateImages=true", "-dCompressFonts=true", "-dSubsetFonts=true", `-sOutputFile=${outputPath}`, inputPath];
-  return new Promise((resolve, reject) => {
-    const child = spawn("gs", args, { stdio: "ignore", timeout: 120_000 });
-    const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
-    child.on("error", error => { clearTimeout(timer); reject(error); });
-    child.on("close", code => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error("Ghostscript falhou")); });
-  });
-}
 
 app.get("/health", (req, res) => res.status(200).json({ status: "ok" }));
 app.get("/api/config", (req, res) => res.json({
@@ -80,59 +47,19 @@ app.get("/api/config", (req, res) => res.json({
   maxUploadFiles: Number(process.env.MAX_UPLOAD_FILES || 20),
   maxFolderDepth: Number(process.env.MAX_FOLDER_DEPTH || 3),
   uploadConcurrency: Number(process.env.UPLOAD_CONCURRENCY || 2),
-  pdfCompression: { ghostscript: ghostscriptAvailable(), nivelPadrao: "equilibrado" }
+  pdfCompression: { ghostscript: ghostscriptAvailable(), nivelPadrao: "equilibrado" },
+  compressOnUpload: String(process.env.COMPRESS_ON_UPLOAD ?? "true").toLowerCase() !== "false",
+  uploadCompressionLevel: process.env.UPLOAD_COMPRESSION_LEVEL || "equilibrado"
 }));
 
 app.post("/api/export/compress", writeLimit, express.raw({ type: "application/pdf", limit: `${process.env.MAX_PDF_SIZE_MB || 200}mb` }), async (req, res, next) => {
   const started = Date.now();
-  let tempDir;
   try {
     if (!req.body || req.body.length < 5 || req.body.subarray(0, 5).toString("ascii") !== "%PDF-") {
       return error(res, 400, "INVALID_PDF", "Arquivo nao possui assinatura PDF valida");
     }
-    let original;
-    try { original = await PDFDocument.load(req.body, { updateMetadata: false }); }
-    catch (failure) { return error(res, 400, "INVALID_PDF", "O PDF nao pode ser aberto"); }
-    const pageCount = original.getPageCount();
-    tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), "leitor-pdf-"));
-    const inputPath = path.join(tempDir, "original.pdf");
-    const ghostscriptPath = path.join(tempDir, "ghostscript.pdf");
-    await fsp.writeFile(inputPath, req.body, { mode: 0o600 });
-
     const nivel = ["leve", "equilibrado", "maximo"].includes(String(req.query.nivel)) ? String(req.query.nivel) : "equilibrado";
-    const candidates = [];
-    await runCompressionQueue(async () => {
-      if (ghostscriptAvailable()) {
-        try {
-          await ghostscriptCompress(inputPath, ghostscriptPath, nivel);
-          const bytes = await fsp.readFile(ghostscriptPath);
-          candidates.push({ method: "ghostscript", bytes });
-        } catch (failure) {}
-      }
-
-      try {
-        const loaded = await PDFDocument.load(req.body, { updateMetadata: false });
-        const bytes = Buffer.from(await loaded.save({ useObjectStreams: true }));
-        candidates.push({ method: "pdf-lib", bytes });
-      } catch (failure) {}
-      return candidates;
-    });
-
-    let selected = { method: "original", bytes: Buffer.from(req.body) };
-    for (const candidate of candidates) {
-      if (candidate.bytes.length >= selected.bytes.length) continue;
-      try {
-        const validated = await PDFDocument.load(candidate.bytes, { updateMetadata: false });
-        if (validated.getPageCount() === pageCount) selected = candidate;
-      } catch (failure) {}
-    }
-
-    if (selected.method !== "original") {
-      try {
-        const validated = await PDFDocument.load(selected.bytes, { updateMetadata: false });
-        if (validated.getPageCount() !== pageCount) selected = { method: "original", bytes: Buffer.from(req.body) };
-      } catch (failure) { selected = { method: "original", bytes: Buffer.from(req.body) }; }
-    }
+    const selected = await compressPdfBuffer(req.body, { nivel });
 
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", "attachment; filename=\"apostila-compactada.pdf\"");
@@ -142,10 +69,9 @@ app.post("/api/export/compress", writeLimit, express.raw({ type: "application/pd
     console.log(JSON.stringify({ level: "info", event: "pdf_compress", tamanhoOriginal: req.body.length, tamanhoComprimido: selected.bytes.length, metodo: selected.method, duracaoMs: Date.now() - started }));
     res.send(selected.bytes);
   } catch (failure) {
+    if (failure.code === "INVALID_PDF") return error(res, 400, "INVALID_PDF", "O PDF nao pode ser aberto");
     if (failure.type === "entity.too.large") return error(res, 413, "PDF_TOO_LARGE", "PDF excede o tamanho permitido");
     next(failure);
-  } finally {
-    if (tempDir) await fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {});
   }
 });
 
@@ -253,11 +179,28 @@ app.use("/pdfjs", express.static(path.join(__dirname, "..", "public", "pdfjs"), 
 app.use("/vendor", express.static(path.join(__dirname, "..", "public", "vendor")));
 
 app.get("/api/files", async (req, res, next) => {
-  try { res.json(await listFiles()); } catch (e) { next(e); }
+  try { await Promise.all([...pendingNotebookDeletions, ...pendingFileDeletions]); res.json(await listFiles()); } catch (e) { next(e); }
+});
+
+app.get("/api/files/:id/thumbnail", async (req, res) => {
+  if (!ghostscriptAvailable()) return error(res, 404, "THUMBNAIL_UNAVAILABLE", "Miniatura indisponivel");
+  try {
+    const found = await findFile(req.params.id);
+    if (!found) return error(res, 404, "FILE_NOT_FOUND", "Apostila nao encontrada");
+    const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
+    const thumbnail = await getThumbnail({ id: req.params.id, pdfPath: found.full, dataDir });
+    res.setHeader("ETag", thumbnail.etag);
+    res.setHeader("Cache-Control", "private, max-age=86400");
+    if (req.headers["if-none-match"] === thumbnail.etag) return res.status(304).end();
+    res.type("image/jpeg").send(thumbnail.bytes);
+  } catch (failure) { error(res, 404, "THUMBNAIL_UNAVAILABLE", "Miniatura indisponivel"); }
 });
 
 app.delete("/api/files/:id", writeLimit, async (req, res, next) => {
   if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
+  let finishDeletion;
+  const deletionGate = new Promise(resolve => { finishDeletion = resolve; });
+  pendingFileDeletions.add(deletionGate);
   let found, linkedNotebook, content;
   const dataDir = path.resolve(process.env.DATA_DIR || ROOT);
   try {
@@ -286,7 +229,8 @@ app.delete("/api/files/:id", writeLimit, async (req, res, next) => {
       if (entry.id === req.params.id) delete registry.files[relative];
     }
     await saveRegistry(registry);
-    console.log(JSON.stringify({ level: "info", event: "file_delete", id: req.params.id, nome: path.basename(registeredEntry[0]), tamanho: content?.length || 0, resultado: "sucesso" }));
+    await removeThumbnail(req.params.id, dataDir).catch(() => {});
+    console.log(JSON.stringify({ level: "info", event: "file_delete", id: req.params.id, tamanho: content?.length || 0, resultado: "sucesso" }));
     return res.status(204).end();
   } catch (failure) {
     try {
@@ -301,6 +245,7 @@ app.delete("/api/files/:id", writeLimit, async (req, res, next) => {
     }
     next(failure);
   }
+  finally { pendingFileDeletions.delete(deletionGate); finishDeletion(); }
 });
 
 app.post("/api/files/move", writeLimit, async (req, res, next) => {
@@ -332,11 +277,15 @@ app.post("/api/files/upload", writeLimit, async (req, res, next) => {
   const parser = Busboy({ headers: req.headers, limits: { files: Number(process.env.MAX_UPLOAD_FILES || 20), fileSize: Number(process.env.MAX_PDF_SIZE_MB || 200) * 1024 * 1024 } });
   let folder = "";
   let policy = "manter ambos";
+  let compactar;
+  let uploadLevel = ["leve", "equilibrado", "maximo"].includes(process.env.UPLOAD_COMPRESSION_LEVEL) ? process.env.UPLOAD_COMPRESSION_LEVEL : "equilibrado";
   let fileCount = 0;
   const jobs = [];
   const results = [];
   parser.on("field", (name, value) => {
     if (name === "pasta") folder = value;
+    if (name === "compactar" && ["sim", "nao"].includes(value)) compactar = value;
+    if (name === "nivel" && ["leve", "equilibrado", "maximo"].includes(value)) uploadLevel = value;
     if (name === "conflito") {
       const allowed = new Set(["manter ambos", "substituir", "ignorar"]);
       if (allowed.has(String(value).toLowerCase())) policy = String(value).toLowerCase();
@@ -361,12 +310,16 @@ app.post("/api/files/upload", writeLimit, async (req, res, next) => {
           folderParts,
           policy,
           limitBytes: Number(process.env.MAX_PDF_SIZE_MB || 200) * 1024 * 1024,
-          minimumFreeBytes: Number(process.env.MIN_FREE_DISK_MB || 100) * 1024 * 1024
+          minimumFreeBytes: Number(process.env.MIN_FREE_DISK_MB || 100) * 1024 * 1024,
+          compress: (compactar === "sim" || (compactar !== "nao" && String(process.env.COMPRESS_ON_UPLOAD ?? "true").toLowerCase() !== "false")) ? {
+            nivel: uploadLevel,
+            maxBytes: Number(process.env.UPLOAD_COMPRESSION_MAX_MB || 150) * 1024 * 1024
+          } : false
         });
-        console.log(JSON.stringify({ level: "info", event: "upload", nomeFinal: result.nomeFinal, tamanho: result.tamanho, resultado: result.ignored ? "ignorado" : "sucesso" }));
-        return { sucesso: !result.ignored, ignored: result.ignored, codigo: result.ignored ? "IGNORADO" : undefined, mensagem: result.ignored ? "Arquivo ignorado" : "Arquivo enviado", ...result };
+        console.log(JSON.stringify({ level: "info", event: "upload", tamanho: result.tamanho, resultado: result.ignored ? "ignorado" : "sucesso" }));
+        return { sucesso: !result.ignored, ignored: result.ignored, codigo: result.ignored ? "IGNORADO" : undefined, mensagem: result.ignored ? "Arquivo ignorado" : "Arquivo enviado", ...result, compactacao: { ...(result.compactacao || { metodo: "original" }), nivel: uploadLevel }, tamanhoOriginal: result.tamanhoOriginal ?? result.tamanho, tamanhoFinal: result.tamanhoFinal ?? result.tamanho };
       } catch (error) {
-        console.log(JSON.stringify({ level: "warn", event: "upload", nomeFinal: info.filename, tamanho: null, resultado: "erro", codigo: error.code }));
+        console.log(JSON.stringify({ level: "warn", event: "upload", tamanho: null, resultado: "erro", codigo: error.code }));
         return { sucesso: false, codigo: error.code || "UPLOAD_ERROR", mensagem: error.code === "PDF_PROTECTED" ? error.message : (error.message || "Falha no upload") };
       }
     })();
@@ -494,11 +447,16 @@ app.post("/api/notebooks/move", writeLimit, async (req, res, next) => {
 
 app.delete("/api/notebooks/:id", writeLimit, async (req, res, next) => {
   if (!req.headers["x-requested-with"]) return error(res, 400, "MISSING_REQUEST_HEADER", "Cabecalho de seguranca ausente");
+  let finishDeletion;
+  const deletionGate = new Promise(resolve => { finishDeletion = resolve; });
+  pendingNotebookDeletions.add(deletionGate);
   try {
     const deleted = await deleteNotebook(req.params.id);
+    await fsp.rm(path.join(path.resolve(process.env.DATA_DIR || ROOT), "cadernos", `${req.params.id}.json`), { force: true });
     if (!deleted) return error(res, 404, "NOTEBOOK_NOT_FOUND", "Caderno nao encontrado");
     res.status(204).end();
   } catch (e) { next(e); }
+  finally { pendingNotebookDeletions.delete(deletionGate); finishDeletion(); }
 });
 
 app.get("/api/notebooks/:id/export", async (req, res, next) => {
