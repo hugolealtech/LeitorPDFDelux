@@ -193,3 +193,12 @@
 - Resultado: o viewer copia HTML próprio com parágrafos e metadados de página, aplica negrito/itálico quando a fonte corresponde ao texto e mantém o texto puro existente. O caderno sanitiza e preserva a formatação/página, com fallback que reconhece quebras de parágrafo por pontuação e comprimento.
 - Asset do caderno atualizado para `20261217-8`.
 - Verificações: novo `tests/e2e-notebook-callouts-pdf-rich.js` cobre saída/migração de callouts, metadados 3 e 7, cópia PDF.js com fonte Bold/Oblique, colagem rica e fallback.
+
+## Correção: colar texto copiado do PDF no caderno
+- Data: 2026-12-17
+- Causa: a camada de texto do pdf.js interrompe o evento `copy` (`stopEvent`) antes que ele chegue ao `document`; o ouvinte de `save-to-server.js` nunca rodava, e o caderno recebia só texto puro, uma linha do PDF por linha.
+- Resultado (`public/pdfjs/custom/save-to-server.js`): ouvinte de `copy` passa para a fase de captura; parágrafos detectados pela entrelinha típica da página (mediana) e pelo recuo, e não mais por 1,4× a altura da linha (que quebrava cada linha em livros com entrelinha larga); hifenização de fim de linha desfeita (mantém o hífen em enclíticos e compostos, ex.: "diz-se", "Estados-Membros"); se a montagem rica falhar, o texto segue com marcador `textLayer` para o refluxo já existente.
+- Verificações executadas:
+  - `npm test`: 23/23.
+  - Novo `tests/e2e-notebook-pdf-copy-real.js` (incluído em `test:e2e`): falha na versão anterior e passa na corrigida (2 parágrafos, negrito, `data-page`, hifenização desfeita, justificado).
+  - E2E de caderno, callouts, Obsidian e colagem anteriores: passaram.

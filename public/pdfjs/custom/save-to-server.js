@@ -48,21 +48,42 @@ function richCopyHtml(selection, app) {
   lines.forEach(line => line.parts.sort((a, b) => a.left - b.left));
   lines.sort((a, b) => a.page - b.page || a.top - b.top);
   const paragraphs = [];
+  // Espaçamento típico entre linhas (mediana por página): livros com entrelinha larga
+  // não podem ter cada linha tratada como parágrafo novo.
+  const typicalGap = new Map();
+  for (const page of new Set(lines.map(line => line.page))) {
+    const pageLines = lines.filter(line => line.page === page);
+    const gaps = pageLines.slice(1).map((line, index) => line.top - pageLines[index].top).filter(value => value > 0).sort((a, b) => a - b);
+    typicalGap.set(page, gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0);
+  }
+  const leftMargin = new Map();
+  for (const line of lines) leftMargin.set(line.page, Math.min(leftMargin.get(line.page) ?? Infinity, line.parts[0].left));
   let current = null, previous = null;
   for (const line of lines) {
     const first = line.parts[0];
     const avgCharWidth = line.parts.reduce((sum, part) => sum + part.charWidth * part.text.length, 0) / Math.max(1, line.parts.reduce((sum, part) => sum + part.text.length, 0));
     const gap = previous && previous.page === line.page ? line.top - previous.top : 0;
-    const newParagraph = !current || line.page !== current.page || (previous && (gap > 1.4 * Math.max(previous.height, line.height) || first.left - previous.startX > 2 * avgCharWidth));
-    if (newParagraph) { current = { page: line.page, chunks: [] }; paragraphs.push(current); }
-    else current.chunks.push(" ");
-    current.chunks.push(line.parts.map((part, index) => {
+    const usualGap = typicalGap.get(line.page) || Math.max(previous?.height || 0, line.height) * 1.2;
+    const indented = first.left - leftMargin.get(line.page) > 2 * avgCharWidth && (!previous || first.left - previous.startX > 2 * avgCharWidth);
+    const newParagraph = !current || line.page !== current.page || (previous && (gap > usualGap * 1.35 || indented));
+    const lineMarkup = line.parts.map((part, index) => {
       if (!index) return part.markup;
       const previousPart = line.parts[index - 1];
       const gap = part.left - (previousPart.left + previousPart.width);
       const needsSpace = !/\s$/.test(previousPart.text) && !/^\s/.test(part.text) && gap > 0.35 * Math.max(previousPart.charWidth, part.charWidth);
       return (needsSpace ? " " : "") + part.markup;
-    }).join(""));
+    }).join("");
+    const lineText = line.parts.map(part => part.text).join("").trim();
+    if (newParagraph) { current = { page: line.page, chunks: [], lastText: "" }; paragraphs.push(current); }
+    else if (/\p{L}-$/u.test(current.lastText) && (/^(?:se|lo|la|los|las|lhe|lhes|me|te|nos|vos|o|a|os|as)(?![\p{L}])/u.test(lineText) || !/^\p{Ll}/u.test(lineText))) {
+      // Enclítico ("diz-" + "se") ou composto ("Estados-" + "Membros"): mantém o hífen, sem espaço.
+    } else if (/\p{L}-$/u.test(current.lastText) && /^\p{Ll}/u.test(lineText)) {
+      // Hifenização de fim de linha ("manifesta-" + "ção") vira uma palavra só.
+      const lastIndex = current.chunks.length - 1;
+      current.chunks[lastIndex] = current.chunks[lastIndex].replace(/-(\s*(?:<\/(?:strong|em)>)*)\s*$/, "$1");
+    } else current.chunks.push(" ");
+    current.chunks.push(lineMarkup);
+    current.lastText = lineText;
     line.startX = first.left;
     previous = line;
   }
@@ -140,10 +161,16 @@ waitForApp().then(app => {
       else copiedPageText.delete(pageNumber);
     }).catch(() => copiedPageText.delete(pageNumber));
   });
+  // Fase de captura: a camada de texto do pdf.js interrompe o evento "copy" (stopEvent)
+  // antes que ele chegue ao document; sem a captura, o caderno recebia só texto puro.
   document.addEventListener("copy", event => {
-    const html = richCopyHtml(document.getSelection(), app);
-    if (html && event.clipboardData) event.clipboardData.setData("text/html", `<div data-leitor-pdf="1">${html}</div>`);
-  });
+    if (!event.clipboardData) return;
+    const selection = document.getSelection();
+    let html = "";
+    try { html = richCopyHtml(selection, app); } catch (error) { html = ""; }
+    if (html) event.clipboardData.setData("text/html", `<div data-leitor-pdf="1">${html}</div>`);
+    else if (selection?.toString().trim()) event.clipboardData.setData("text/html", `<div class="textLayer">${escapeHtml(selection.toString()).replace(/\n/g, "<br>")}</div>`);
+  }, true);
   window.addEventListener("message", event => {
     if (event.source !== window.parent || event.origin !== location.origin || event.data?.type !== "goToPage" || !app.pdfViewer) return;
     const pageNumber = Number(event.data.page);
