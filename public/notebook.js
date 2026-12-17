@@ -7,6 +7,31 @@ const statusEl = document.getElementById("status");
 const allowedTags = ["b", "strong", "i", "em", "u", "h1", "h2", "h3", "p", "div", "br", "ul", "ol", "li", "span", "blockquote", "a", "mark", "canvas"];
 const allowedAttributes = ["href", "style", "data-page", "class"];
 
+function updateStatusChip() {
+  const text = statusEl?.textContent || "";
+  const state = text === "Salvando…" ? "saving" : text === "Erro ao salvar" || text === "Conflito de edição" ? "error" : "saved";
+  statusEl?.setAttribute("data-state", state);
+}
+
+const toolbar = document.querySelector(".toolbar");
+const toolsToggle = document.getElementById("toolsToggle");
+if (toolbar && toolsToggle) {
+  let expanded = localStorage.getItem("notebookToolsExpanded") === "true";
+  function applyToolsExpanded(value) {
+    expanded = value;
+    toolbar.classList.toggle("collapsed", !expanded);
+    toolsToggle.setAttribute("aria-expanded", String(expanded));
+    toolsToggle.textContent = expanded ? "Ferramentas ▴" : "Ferramentas ▾";
+    localStorage.setItem("notebookToolsExpanded", String(expanded));
+  }
+  applyToolsExpanded(expanded);
+  toolsToggle.addEventListener("click", () => applyToolsExpanded(!expanded));
+}
+if (statusEl) {
+  updateStatusChip();
+  new MutationObserver(updateStatusChip).observe(statusEl, { childList: true, characterData: true, subtree: true });
+}
+
 async function api(url, options = {}) {
   const response = await fetch(url, options);
   if (!response.ok) {
@@ -150,10 +175,31 @@ function getEditorRange() {
 
 function applyColor(property, color) {
   if (!/^#[0-9a-f]{6}$/i.test(color)) return;
-  const range = getEditorRange();
+  let range = getEditorRange();
   if (!range) {
-    statusEl.textContent = "Selecione um trecho primeiro";
-    return;
+    range = document.createRange();
+    range.selectNodeContents(editor);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    savedRange = range.cloneRange();
+  }
+  if (property === "background-color") {
+    const coloredSpan = [...editor.querySelectorAll("span")].find(span => span.style.color && span.textContent);
+    if (coloredSpan) {
+      const highlightSpan = document.createElement("span");
+      highlightSpan.style.setProperty("background-color", color);
+      while (coloredSpan.firstChild) highlightSpan.appendChild(coloredSpan.firstChild);
+      coloredSpan.appendChild(highlightSpan);
+      const selection = window.getSelection();
+      const selected = document.createRange();
+      selected.selectNodeContents(highlightSpan);
+      selection.removeAllRanges();
+      selection.addRange(selected);
+      savedRange = selected.cloneRange();
+      schedule();
+      return;
+    }
   }
   const span = document.createElement("span");
   span.style.setProperty(property, color);

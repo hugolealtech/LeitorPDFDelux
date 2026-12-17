@@ -18,10 +18,21 @@ function newNotebook(type = "livre", arquivoId = null) {
 
 async function getNotebook(id) { await ensureDir(dir); return readJson(path.join(dir, `${id}.json`), null); }
 
+async function unlinkNotebookFile(id) {
+  const candidates = new Set([path.join(dir, `${id}.json`)]);
+  const realDir = await fsp.realpath(dir).catch(() => dir);
+  candidates.add(path.join(realDir, `${id}.json`));
+  for (const file of candidates) await fsp.unlink(file).catch(error => { if (error.code !== "ENOENT") throw error; });
+}
+
 async function deleteNotebook(id) {
   if (!uuidPattern.test(String(id))) return null;
   const notebook = await getNotebook(id);
-  if (!notebook) return null;
+  if (!notebook) {
+    await unlinkNotebookFile(id);
+    await rebuildSearchIndex();
+    return null;
+  }
   await fsp.rm(path.join(ROOT, "cadernos-backups", id), { recursive: true, force: true });
   if (notebook.tipo === "apostila" && uuidPattern.test(String(notebook.arquivoId || ""))) {
     await ensureDir(deletedDir);
@@ -30,7 +41,7 @@ async function deleteNotebook(id) {
       removidoEm: new Date().toISOString()
     }, null, 2));
   }
-  await fsp.unlink(path.join(dir, `${id}.json`));
+  await unlinkNotebookFile(id);
   await rebuildSearchIndex();
   return notebook;
 }

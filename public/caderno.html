@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Caderno 2.0</title>
   <meta http-equiv="Cache-Control" content="no-cache">
-  <script src="/vendor/dompurify.min.js?v=20261216"></script>
-  <script src="/vendor/turndown.js?v=20261216"></script>
-  <script src="/vendor/jszip.min.js?v=20261216"></script>
-  <link rel="stylesheet" href="/app.css?v=2.0">
+  <script src="/vendor/dompurify.min.js?v=20261217-1"></script>
+  <script src="/vendor/turndown.js?v=20261217-1"></script>
+  <script src="/vendor/jszip.min.js?v=20261217-1"></script>
+  <link rel="stylesheet" href="/app.css?v=20261217-1">
+  <script>if(localStorage.getItem("libraryTheme")=== "dark")document.documentElement.classList.add("dark");if(new URLSearchParams(location.search).get("embedded")=== "1")document.documentElement.classList.add("embedded")</script>
   <style>
     * { box-sizing: border-box; }
     html, body { width:100%; height:100%; min-width:320px; margin:0; }
@@ -22,20 +23,26 @@
     .version { border-radius:999px; background:#dbeafe; padding:3px 8px; font-size:12px; }
     #title { flex:1; min-width:0; min-height:44px; border:1px solid #cbd5e1; border-radius:9px; padding:8px 12px; font-size:18px; font-weight:750; }
     .status { flex:0 0 auto; min-width:76px; color:#64748b; font-size:13px; text-align:right; }
-    .toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; max-height:190px; overflow:auto; padding:2px; }
-    .tool-group { display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:4px; border:1px solid #dfe6ef; border-radius:10px; background:#f8fafc; }
+    .toolbar { position:sticky; top:0; z-index:15; display:flex; flex-wrap:nowrap; align-items:center; gap:6px; min-height:58px; max-height:190px; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x proximity; padding:4px 2px; background:var(--surface, #eef2f7); }
+    .tools-toggle { display:none; }
+    .tool-group { display:flex; flex:0 0 auto; flex-wrap:nowrap; align-items:center; gap:4px; scroll-snap-align:start; padding:4px; border:1px solid #dfe6ef; border-radius:8px; background:#f8fafc; }
+    .tool-group-label { flex:0 0 auto; align-self:center; color:#64748b; font-size:11px; font-weight:800; text-transform:none; }
     .toolbar button, .toolbar select, .color-control { min-height:44px; border:1px solid #dfe6ef; border-radius:8px; background:#fff; color:#172033; padding:0 10px; }
-    .toolbar button { cursor:pointer; font-weight:650; }
+    .toolbar button { cursor:pointer; font-weight:650; min-width:44px; }
+    .highlight-swatch { display:inline-block; width:14px; height:14px; border-radius:50%; box-shadow:inset 0 0 0 1px rgba(15,23,42,.16); }
+    .highlight-swatch.yellow { background:#fff59d; }.highlight-swatch.green { background:#a7f3d0; }.highlight-swatch.blue { background:#bfdbfe; }
     .toolbar button:hover { border-color:#93c5fd; background:#eff6ff; }
     .toolbar button[aria-pressed="true"] { border-color:#2563eb; background:#dbeafe; color:#1e40af; }
     .color-control { display:flex; align-items:center; gap:6px; padding:2px 6px 2px 10px; font-size:13px; }
     .color-control input { width:34px; height:36px; border:0; padding:2px; background:transparent; }
-    .tabs { display:flex; align-items:center; gap:4px; flex:0 0 auto; overflow:auto; min-height:48px; }
+    .tabs { position:relative; display:flex; align-items:center; gap:4px; flex:0 0 auto; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x proximity; min-height:48px; }
+    .tabs::before,.tabs::after{content:"";position:sticky;z-index:2;width:18px;height:44px;flex:0 0 18px;pointer-events:none}.tabs::before{left:0;margin-right:-18px;background:linear-gradient(90deg,var(--surface,#eef2f7),transparent)}.tabs::after{right:0;margin-left:-18px;background:linear-gradient(-90deg,var(--surface,#eef2f7),transparent)}
     .page-tab { display:flex; flex:0 0 auto; align-items:center; border:1px solid #cbd5e1; border-radius:9px 9px 0 0; background:#fff; }
     .tab { min-height:44px; max-width:220px; overflow:hidden; border:0; border-radius:8px 0 0 0; background:transparent; padding:6px 10px; color:#334155; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
     .page-tab.active { border-color:#93c5fd; background:#dbeafe; }
     .page-tab.active .tab { color:#1e40af; font-weight:800; }
-    .tab-delete { width:40px; min-height:44px; border:0; border-left:1px solid #e2e8f0; border-radius:0 8px 0 0; background:transparent; color:#b91c1c; cursor:pointer; }
+    .tab-delete { width:40px; min-height:44px; border:0; border-left:1px solid #e2e8f0; border-radius:0 8px 0 0; background:transparent; color:#b91c1c; cursor:pointer; opacity:0; }
+    .page-tab:hover .tab-delete,.page-tab:focus-within .tab-delete{opacity:1}
     .tab-delete:disabled { color:#94a3b8; cursor:not-allowed; }
     .editor { flex:1; min-height:120px; overflow:auto; border:1px solid #d8e1ec; border-radius:0 10px 10px 10px; padding:18px; background:#fff; box-shadow:0 6px 20px rgba(15,23,42,.05); line-height:1.6; overflow-wrap:anywhere; }
     .editor:focus { outline:3px solid rgba(37,99,235,.16); }
@@ -43,16 +50,24 @@
     .canvas-block { max-width:100%; overflow:hidden; margin:12px 0; border:1px solid #dfe6ef; border-radius:9px; }
     .canvas-block canvas { display:block; width:100%; height:180px; touch-action:none; }
     .canvas-tools { display:flex; flex-wrap:wrap; gap:4px; padding:6px; background:#f8fafc; }
-    .canvas-tools button, .canvas-tools select, .canvas-tools input { min-height:40px; }
+    .canvas-tools button, .canvas-tools select, .canvas-tools input { min-height:44px; }.canvas-tools .tool,.canvas-tools .color,.canvas-tools .undo,.canvas-tools .clear{min-width:44px}
     .page-mark { display:inline-block; border-radius:5px; background:#dbeafe; padding:2px 6px; color:#1e40af; cursor:pointer; }
+    .dark body { background:#111827; color:#f8fafc; }
+    .dark .notebook,.dark .notebook-header,.dark .toolbar,.dark .tabs,.dark .tool-group,.dark .canvas-tools{background:#1f2937;border-color:#374151}.dark .toolbar button,.dark .toolbar select,.dark .color-control{background:#263447;color:#f8fafc;border-color:#475569}.dark .tool-group-label,.dark .status{color:#cbd5e1}.dark .tabs .page-tab{background:#263447;border-color:#475569}.dark .tab{color:#e2e8f0}.dark .page-tab.active{background:#1e3a5f;border-color:#60a5fa}.dark #title{background:#263447;color:#f8fafc;border-color:#475569}.dark .editor{box-shadow:none}.dark .tab-delete{color:#fecaca}.status{border-radius:999px;padding:5px 9px;font-weight:800}.status[data-state="saved"]{color:#166534;background:#dcfce7}.status[data-state="saving"]{color:#92400e;background:#fef3c7}.status[data-state="error"]{color:#991b1b;background:#fee2e2}.dark .status[data-state="saved"]{color:#86efac;background:#14532d}.dark .status[data-state="saving"]{color:#fde68a;background:#78350f}.dark .status[data-state="error"]{color:#fecaca;background:#7f1d1d}
     @media (max-width:640px) {
       .notebook { padding:8px; gap:6px; }
       .notebook-header { flex-wrap:wrap; gap:6px; }
       #title { order:3; flex-basis:100%; font-size:16px; }
-      .toolbar { max-height:150px; }
-      .tool-group { width:100%; }
+      .toolbar { min-height:52px; max-height:52px; gap:6px; overflow-x:auto; }
+      .tools-toggle { display:inline-flex; flex:0 0 auto; align-items:center; justify-content:center; }
+      .tool-group { width:auto; }
+      .toolbar.collapsed .tool-group:not(.text-group) { display:none; }
+      .toolbar .button-label { display:none; }
+      .tab-delete { opacity:1; }
       .editor { padding:12px; }
     }
+    .embedded .notebook { padding:6px; gap:4px; }
+    .embedded .notebook-header { min-height:44px; }
     @media print {
       html, body { height:auto; overflow:visible; background:#fff; }
       .notebook { height:auto; padding:0; }
@@ -69,7 +84,9 @@
       <span class="status" id="status" aria-live="polite">Carregando…</span>
     </header>
     <div class="toolbar" aria-label="Ferramentas de edição">
-      <div class="tool-group" aria-label="Formatação do texto">
+      <button class="tools-toggle" id="toolsToggle" type="button" aria-expanded="false">Ferramentas ▾</button>
+      <div class="tool-group text-group" aria-label="Formatação do texto">
+        <span class="tool-group-label">Texto</span>
         <button data-cmd="bold" title="Negrito" aria-label="Negrito"><b>N</b></button>
         <button data-cmd="italic" title="Itálico" aria-label="Itálico"><i>I</i></button>
         <button data-cmd="underline" title="Sublinhado" aria-label="Sublinhado"><u>S</u></button>
@@ -82,19 +99,24 @@
         <button data-cmd="redo" aria-label="Refazer" title="Refazer">↷</button>
       </div>
       <div class="tool-group" aria-label="Cores">
+        <span class="tool-group-label">Cores</span>
         <label class="color-control">Texto <input id="textColor" data-testid="cor-texto" type="color" value="#172033"></label>
         <button id="applyTextColor" type="button">Aplicar cor</button>
         <label class="color-control">Marca-texto <input id="highlightColor" data-testid="cor-marca-texto" type="color" value="#fff59d"></label>
         <button id="applyHighlightColor" type="button">Realçar seleção</button>
-        <button data-highlight="#fff59d" aria-label="Realce amarelo">Amarelo</button>
-        <button data-highlight="#a7f3d0" aria-label="Realce verde">Verde</button>
-        <button data-highlight="#bfdbfe" aria-label="Realce azul">Azul</button>
+        <button data-highlight="#fff59d" aria-label="Realce amarelo"><span class="highlight-swatch yellow"></span><span class="button-label">Amarelo</span></button>
+        <button data-highlight="#a7f3d0" aria-label="Realce verde"><span class="highlight-swatch green"></span><span class="button-label">Verde</span></button>
+        <button data-highlight="#bfdbfe" aria-label="Realce azul"><span class="highlight-swatch blue"></span><span class="button-label">Azul</span></button>
         <button id="removeHighlight" type="button">Limpar formatação</button>
       </div>
-      <div class="tool-group" aria-label="Páginas e exportação">
+      <div class="tool-group" aria-label="Páginas">
+        <span class="tool-group-label">Página</span>
         <button id="bookmarkPage" data-testid="marcar-pagina" type="button" aria-pressed="false">☆ Marcar página</button>
         <button id="addPage" data-testid="adicionar-pagina" type="button">+ Página</button>
         <button id="addCanvas" data-testid="adicionar-quadro" type="button">+ Quadro</button>
+      </div>
+      <div class="tool-group" aria-label="Arquivo">
+        <span class="tool-group-label">Arquivo</span>
         <button id="print" type="button">Imprimir</button>
         <button id="export" data-testid="exportar-caderno" type="button">Exportar ZIP</button>
       </div>
@@ -102,6 +124,6 @@
     <nav class="tabs" id="tabs" data-testid="lista-paginas" role="tablist" aria-label="Páginas do caderno"></nav>
     <section class="editor" id="editor" data-testid="conteudo-pagina" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Conteúdo da página"></section>
   </main>
-  <script src="/notebook.js?v=2.0"></script>
+  <script src="/notebook.js?v=20261217-1"></script>
 </body>
 </html>
