@@ -66,10 +66,11 @@ async function sha256(file) {
 
 async function moveFiles({ ids, destination, policy = "manter ambos", apostilasDir, dataDir }) {
   await ensureDir(apostilasDir);
-  const base = await fsp.realpath(apostilasDir);
+  const base = path.resolve(apostilasDir);
   const dest = safeDestination(destination, apostilasDir);
-  const destDir = dest ? path.resolve(apostilasDir, dest) : base;
-  if (!await realInside(destDir, apostilasDir) && destDir !== base) throw Object.assign(new Error("Destino invalido"), { code: "INVALID_DESTINATION" });
+  const destDir = dest ? path.resolve(base, dest) : base;
+  const destRelative = path.relative(base, destDir);
+  if (destRelative.startsWith(".." + path.sep) || path.isAbsolute(destRelative)) throw Object.assign(new Error("Destino invalido"), { code: "INVALID_DESTINATION" });
   await ensureDir(destDir);
   const registryFile = path.join(dataDir, "registro.json");
   const registry = await readJson(registryFile, { files: {} });
@@ -82,10 +83,15 @@ async function moveFiles({ ids, destination, policy = "manter ambos", apostilasD
     }) || candidates[0];
     if (!found) { results.push({ id, sucesso: false, codigo: "FILE_NOT_FOUND", mensagem: "Arquivo nao encontrado" }); continue; }
     const oldRel = found[0];
-    const source = path.resolve(apostilasDir, oldRel);
-    let realSource;
-    try { realSource = await fsp.realpath(source); } catch { realSource = null; }
-    if (!realSource || !await realInside(realSource, apostilasDir)) { results.push({ id, sucesso: false, codigo: "INVALID_SOURCE", mensagem: "Origem invalida" }); continue; }
+    let source = path.resolve(base, oldRel);
+    const sourceRelative = path.relative(base, source);
+    let sourceConfined = fs.existsSync(source) && !sourceRelative.startsWith(".." + path.sep) && !path.isAbsolute(sourceRelative);
+    let realSource = await fsp.realpath(source).catch(() => null);
+    if (realSource) {
+      const realBase = await fsp.realpath(base).catch(() => base);
+      if (!sourceConfined) sourceConfined = realSource === realBase || realSource.startsWith(realBase + path.sep);
+    }
+    if (!realSource || !sourceConfined) { results.push({ id, sucesso: false, codigo: "INVALID_SOURCE", mensagem: "Origem invalida", origemExiste: fs.existsSync(source), origemConfinada: sourceConfined }); continue; }
     const name = path.basename(oldRel);
     let finalName = name;
     const preferred = path.join(destDir, name);
@@ -103,7 +109,7 @@ async function moveFiles({ ids, destination, policy = "manter ambos", apostilasD
         await copyBackup(dataDir, id, await fsp.readFile(preferred));
       }
       await atomicMove(realSource, finalFull);
-      const finalRel = path.relative(apostilasDir, finalFull).split(path.sep).join("/");
+      const finalRel = path.relative(base, finalFull).split(path.sep).join("/");
       delete registry.files[oldRel];
       registry.files[finalRel] = { ...found[1], id, path: finalRel };
       await atomicWrite(registryFile, JSON.stringify(registry, null, 2));
@@ -130,11 +136,12 @@ async function undoMove({ undoToken, apostilasDir, dataDir }) {
   }
   if (lot.apostilasDir !== apostilasDir || lot.dataDir !== dataDir) throw Object.assign(new Error("Lote nao pertence a esta origem"), { code: "UNDO_INVALID" });
   const registryFile = path.join(dataDir, "registro.json");
+  const base = path.resolve(apostilasDir);
   const registry = await readJson(registryFile, { files: {} });
   const results = [];
   for (const item of lot.items) {
-    const finalFull = path.resolve(apostilasDir, item.final);
-    const originFull = path.resolve(apostilasDir, item.origin);
+    const finalFull = path.resolve(base, item.final);
+    const originFull = path.resolve(base, item.origin);
     if (!fs.existsSync(finalFull)) { results.push({ id: item.id, sucesso: false, codigo: "UNDO_SOURCE_MISSING", mensagem: "Arquivo movido nao esta mais no destino" }); continue; }
     if (fs.existsSync(originFull)) { results.push({ id: item.id, sucesso: false, codigo: "UNDO_ORIGIN_OCCUPIED", mensagem: "A origem voltou a estar ocupada" }); continue; }
     await ensureDir(path.dirname(originFull));

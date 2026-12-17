@@ -64,9 +64,9 @@ async function previewImport(imported, apostilasDir, dataDir) {
   for (let index = 0; index < imported.length; index++) {
     const item = imported[index];
     const folder = normalizeDisciplineFolder(item.nome);
-    const full = path.resolve(apostilasDir, folder);
+    const full = path.resolve(baseReal, folder);
     const real = await fsp.realpath(full).catch(() => null);
-    if (full !== path.resolve(baseReal, folder) || (real && !await realInside(real, apostilasDir))) {
+    if (!await realInside(full, baseReal) || (real && !await realInside(real, baseReal))) {
       throw Object.assign(new Error("Caminho de pasta invalido"), { code: "INVALID_FOLDER" });
     }
     const savedById = saved.disciplinas.find(d => d.idOrigem === item.idOrigem);
@@ -97,8 +97,8 @@ async function commitImport(preview, apostilasDir, dataDir) {
   for (let index = 0; index < selected.length; index++) {
     const item = selected[index];
     const folder = normalizeDisciplineFolder(item.nomePasta || item.nomeOriginal);
-    const full = path.resolve(apostilasDir, folder);
-    if (!full.startsWith(baseReal + path.sep) && full !== baseReal) throw Object.assign(new Error("Caminho de pasta invalido"), { code: "INVALID_FOLDER" });
+    const full = path.resolve(baseReal, folder);
+    if (!await realInside(full, baseReal)) throw Object.assign(new Error("Caminho de pasta invalido"), { code: "INVALID_FOLDER" });
     await ensureDir(full);
     const existing = saved.disciplinas.find(d => d.idOrigem === item.idOrigem);
     if (existing) {
@@ -181,9 +181,9 @@ async function renameFolder(oldFolder, newFolderName, apostilasDir, dataDir) {
   const old = normalizeDisciplineFolder(oldFolder);
   const next = normalizeDisciplineFolder(newFolderName);
   const base = await fsp.realpath(apostilasDir);
-  const oldFull = path.resolve(apostilasDir, old);
-  const nextFull = path.resolve(apostilasDir, next);
-  if (!oldFull.startsWith(base + path.sep) || !nextFull.startsWith(base + path.sep) || oldFull === nextFull) throw Object.assign(new Error("Caminho de pasta invalido"), { code: "INVALID_FOLDER" });
+  const oldFull = path.resolve(base, old);
+  const nextFull = path.resolve(base, next);
+  if (!await realInside(oldFull, base) || !await realInside(nextFull, base) || oldFull === nextFull) throw Object.assign(new Error("Caminho de pasta invalido"), { code: "INVALID_FOLDER" });
   if (!fs.existsSync(oldFull)) throw Object.assign(new Error("Pasta nao encontrada"), { code: "FOLDER_NOT_FOUND" });
   if (fs.existsSync(nextFull)) throw Object.assign(new Error("Ja existe uma pasta com esse nome"), { code: "FOLDER_EXISTS" });
   await fsp.rename(oldFull, nextFull);

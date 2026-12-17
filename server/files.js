@@ -34,12 +34,13 @@ async function listFiles() {
   await ensureDir(APOSTILAS);
   const registry = await loadRegistry();
   const absoluteFiles = await walk(APOSTILAS);
+  const realBase = await fsp.realpath(APOSTILAS).catch(() => path.resolve(APOSTILAS));
   const byRelative = new Map();
   let registryChanged = false;
   for (const full of absoluteFiles) {
     const real = await fsp.realpath(full).catch(() => null);
     if (!real || !await realInside(real)) continue;
-    const rel = path.relative(APOSTILAS, real).split(path.sep).join("/");
+    const rel = path.relative(realBase, real).split(path.sep).join("/");
     byRelative.set(rel, real);
   }
   for (const [rel, full] of byRelative) {
