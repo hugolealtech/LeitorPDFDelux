@@ -147,6 +147,14 @@
   - Smoke check isolado no container Node 22/Ghostscript: miniatura JPEG válida e compressão sem aumento de tamanho, com uma página preservada.
   - Versão de cache alterada para `20261216-4` nos assets referenciados pelas páginas.
 
+## Correção do carimbo automático durante digitação
+- Data: 2026-12-17
+- Resultado: o editor define `p` como separador padrão e agrupa os nós inline soltos num único parágrafo, preservando o cursor ao digitar, colar ou trocar de aba. O carimbo apenas adiciona metadados ao bloco existente. Ao carregar, blocos consecutivos de um caractere com a mesma página são fundidos e salvos. O fundo dos blocos com `data-page` fica transparente, preservando estilos de marca-texto inline. Asset `notebook.js` atualizado para `20261217-5`.
+- Verificações executadas:
+  - `npm run test:all`: passou com 23 testes unitários e todos os E2Es; a verificação visual de capas foi ignorada por falta do Ghostscript no host.
+  - Novo `tests/e2e-notebook-input.js`: digitou `dfdfadfad`, Enter e `abc`, validou exatamente dois parágrafos, referências, margem, fundo transparente, persistência após recarga e fusão/salvamento dos nove blocos legados.
+  - `node -c` nos scripts alterados e `git diff --check`: passaram.
+
 ## Rodada 4 — referências de página fora do texto do caderno
 - Data: 2026-12-17
 - Resultado: selos automáticos agora ficam como `data-page`/`data-pos` nos blocos e são exibidos na margem, com navegação acessível e agrupamento por sequência. A migração remove os links automáticos antigos ao abrir e salvar o caderno; marcadores manuais permanecem. Quadros recebem e exportam referência de página. O Markdown exporta comentários `<!-- p. N -->`, e a busca ignora rótulos automáticos legados. Criado E2E Playwright dedicado; atualizado apenas o teste legado autorizado para refletir a exclusão dos selos automáticos da busca. Script do caderno atualizado para `20261217-4`.

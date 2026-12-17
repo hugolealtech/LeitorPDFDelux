@@ -48,6 +48,7 @@ async function api(url, options = {}) {
 
 async function load() {
   try {
+    document.execCommand("defaultParagraphSeparator", false, "p");
     notebook = await api("/api/notebooks/" + encodeURIComponent(id));
     if (!Array.isArray(notebook.paginas) || !notebook.paginas.length) notebook.paginas = [createPage()];
     const wanted = params.get("page");
@@ -111,6 +112,7 @@ function render() {
     ALLOWED_ATTR: allowedAttributes
   });
   const migrated = migrateLegacyAutomaticMarks();
+  const mergedBugBlocks = mergeRepeatedSingleCharacterBlocks();
   editor.querySelectorAll(".page-mark").forEach(mark => {
     mark.contentEditable = "false";
     const page = Number(mark.dataset.page);
@@ -118,7 +120,7 @@ function render() {
   });
   Object.entries(currentPage.quadros || {}).forEach(([quadId, quadro]) => insertCanvas(quadId, quadro));
   requestPageMarginLayout();
-  if (migrated) schedule();
+  if (migrated || mergedBugBlocks) schedule();
 }
 
 function findEditableBlock(node) {
@@ -129,13 +131,104 @@ function findEditableBlock(node) {
     if (element.tagName === "DIV" && (element.parentElement === editor || element.parentElement?.tagName === "UL" || element.parentElement?.tagName === "OL")) return element;
     element = element.parentElement;
   }
-  if (node?.nodeType === Node.TEXT_NODE && node.parentElement === editor) {
-    const block = document.createElement("div");
-    editor.insertBefore(block, node);
-    block.append(node);
-    return block;
-  }
   return null;
+}
+
+function isEditorBlock(node) {
+  return node?.nodeType === Node.ELEMENT_NODE && /^(P|DIV|H1|H2|H3|UL|OL|BLOCKQUOTE)$/.test(node.tagName);
+}
+
+function wrapInlineRun(nodes, selection) {
+  if (!nodes.length) return;
+  const first = nodes[0], last = nodes[nodes.length - 1];
+  const parent = first.parentNode;
+  if (parent !== editor) return;
+  const startIndex = [...editor.childNodes].indexOf(first);
+  const anchorAtEditor = selection?.anchorNode === editor;
+  const anchorOffset = anchorAtEditor ? selection.anchorOffset : -1;
+  const includesAnchorBoundary = anchorAtEditor && anchorOffset >= startIndex && anchorOffset <= startIndex + nodes.length;
+  const paragraph = document.createElement("p");
+  editor.insertBefore(paragraph, first);
+  nodes.forEach(node => paragraph.append(node));
+  if (includesAnchorBoundary) {
+    selection.collapse(paragraph, Math.max(0, Math.min(nodes.length, anchorOffset - startIndex)));
+  } else if (selection?.anchorNode && paragraph.contains(selection.anchorNode)) {
+    // Moving the original text/inline nodes preserves their existing caret offset.
+  }
+  return { paragraph, last };
+}
+
+function wrapInlineChildrenAtCaret() {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || !editor.contains(selection.anchorNode)) return null;
+  let top = selection.anchorNode === editor
+    ? editor.childNodes[Math.min(selection.anchorOffset, editor.childNodes.length - 1)] || editor.childNodes[editor.childNodes.length - 1]
+    : selection.anchorNode;
+  while (top?.parentNode !== editor && top?.parentNode) top = top.parentNode;
+  if (!top || isEditorBlock(top)) return null;
+  const children = [...editor.childNodes], index = children.indexOf(top);
+  if (index < 0) return null;
+  let start = index, end = index + 1;
+  while (start > 0 && !isEditorBlock(children[start - 1])) start--;
+  while (end < children.length && !isEditorBlock(children[end])) end++;
+  return wrapInlineRun(children.slice(start, end), selection)?.paragraph || null;
+}
+
+function wrapAllInlineChildren() {
+  const selection = window.getSelection();
+  const selectedNode = selection?.rangeCount && editor.contains(selection.anchorNode)
+    ? selection.anchorNode === editor
+      ? editor.childNodes[Math.min(selection.anchorOffset, editor.childNodes.length - 1)] || editor.childNodes[editor.childNodes.length - 1]
+      : selection.anchorNode
+    : null;
+  let activeParagraph = null;
+  let run = [];
+  const flush = () => {
+    if (!run.length) return;
+    if (selectedNode && run.some(node => node === selectedNode || node.contains?.(selectedNode))) {
+      activeParagraph = wrapInlineRun(run, selection)?.paragraph || activeParagraph;
+    } else {
+      wrapInlineRun(run, null);
+    }
+    run = [];
+  };
+  [...editor.childNodes].forEach(node => {
+    if (isEditorBlock(node)) flush();
+    else run.push(node);
+  });
+  flush();
+  return activeParagraph;
+}
+
+function mergeRepeatedSingleCharacterBlocks() {
+  let changed = false;
+  let block = editor.firstElementChild;
+  while (block) {
+    const page = block.dataset.page;
+    if (!page || !isEditorBlock(block) || [...block.textContent].length !== 1) {
+      block = block.nextElementSibling;
+      continue;
+    }
+    const run = [block];
+    let next = block.nextElementSibling;
+    while (next && next.dataset.page === page && isEditorBlock(next) && [...next.textContent].length === 1) {
+      run.push(next);
+      next = next.nextElementSibling;
+    }
+    if (run.length < 2) {
+      block = next;
+      continue;
+    }
+    const merged = document.createElement("p");
+    merged.dataset.page = page;
+    if (block.dataset.pos !== undefined) merged.dataset.pos = block.dataset.pos;
+    if (block.className) merged.className = block.className;
+    editor.insertBefore(merged, block);
+    run.forEach(part => { while (part.firstChild) merged.append(part.firstChild); part.remove(); });
+    changed = true;
+    block = next;
+  }
+  return changed;
 }
 
 function trimLeadingWhitespace(node) {
@@ -358,6 +451,7 @@ tabs.addEventListener("click", event => {
   }
   const tab = event.target.closest("[data-page]");
   if (!tab || tab.dataset.page === currentPage.id) return;
+  wrapAllInlineChildren();
   captureCurrentPage();
   currentPage = notebook.paginas.find(page => page.id === tab.dataset.page) || currentPage;
   render();
@@ -440,11 +534,12 @@ document.getElementById("addCanvas").onclick = () => {
 };
 
 editor.addEventListener("input", () => {
+  wrapInlineChildrenAtCaret();
   if (!formattingCommand) addAutomaticPageMark();
   requestPageMarginLayout();
   schedule();
 });
-editor.addEventListener("paste", () => setTimeout(() => { addAutomaticPageMark(); requestPageMarginLayout(); schedule(); }, 0));
+editor.addEventListener("paste", () => setTimeout(() => { wrapInlineChildrenAtCaret(); addAutomaticPageMark(); requestPageMarginLayout(); schedule(); }, 0));
 editor.addEventListener("keydown", event => {
   if (event.key !== "Enter" || event.shiftKey) return;
   const selection = window.getSelection();
