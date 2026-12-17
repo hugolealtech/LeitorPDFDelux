@@ -405,7 +405,7 @@ function sanitizeNotebook(body) {
         .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
         .replace(/\son[a-z]+\s*=\s*(["']).*?\1/gi, "")
         .replace(/\son[a-z]+\s*=\s*[^\s>]*/gi, "")
-        .replace(/<(?!\/?(b|strong|i|em|u|h1|h2|h3|p|div|br|ul|ol|li|span|blockquote|a|mark|canvas)(?:\s|>|\/))/gi, "<");
+        .replace(/<(?!\/?(b|strong|i|em|u|h1|h2|h3|p|div|br|ul|ol|li|span|blockquote|a|mark|canvas|code|input)(?:\s|>|\/))/gi, "<");
     }
   }
   return body;
@@ -494,6 +494,108 @@ app.get("/api/notebooks/:id/export", async (req, res, next) => {
     zip.file(`${notebook.titulo.replace(/[\\/:*?"<>|]/g, "_")}.md`, md);
     res.setHeader("Content-Type", "application/zip");
     res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(notebook.titulo)}.zip"`);
+    res.send(await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }));
+  } catch (e) { next(e); }
+});
+
+app.get("/api/notebooks/:id/export/obsidian", async (req, res, next) => {
+  try {
+    const notebook = await getNotebook(req.params.id);
+    if (!notebook) return error(res, 404, "NOTEBOOK_NOT_FOUND", "Caderno nao encontrado");
+    const zip = new JSZip();
+    const markdownService = new TurndownService({ headingStyle: "atx", bulletListMarker: "-" });
+    const includeReferences = req.query.references !== "0";
+    const linkedFile = notebook.tipo === "apostila" && notebook.arquivoId ? await findFile(notebook.arquivoId) : null;
+    const pdfName = linkedFile ? path.basename(linkedFile.full) : "Apostila.pdf";
+    let previousPage = null;
+    const pageReference = page => {
+      const number = Number(page);
+      if (!includeReferences || !Number.isInteger(number) || number < 1 || number === previousPage) return "";
+      previousPage = number;
+      return "\n\n[[" + pdfName + "#page=" + number + "|p. " + number + "]]";
+    };
+    markdownService.addRule("obsidianCallout", {
+      filter: node => node.nodeName === "BLOCKQUOTE" && node.classList.contains("callout"),
+      replacement: (_content, node) => {
+        const type = String(node.getAttribute("data-callout") || "note").toLowerCase();
+        const fold = node.getAttribute("data-fold") || "";
+        const titleNode = Array.from(node.children || []).find(child => child.classList.contains("callout-title"));
+        const title = titleNode?.textContent.trim() || "";
+        const bodyHtml = Array.from(node.childNodes || [])
+          .filter(child => !(child.nodeType === 1 && child.classList.contains("callout-title")))
+          .map(child => child.nodeType === 1 ? child.outerHTML : child.textContent)
+          .join("");
+        const body = markdownService.turndown(bodyHtml).trim();
+        const quotedBody = (body || "").split(/\r?\n/).map(line => "> " + line).join("\n");
+        const reference = pageReference(node.getAttribute("data-page"));
+        return "\n\n> [!" + type + "]" + fold + (title ? " " + title : "") + "\n" + (quotedBody || ">") + reference + "\n\n";
+      }
+    });
+    markdownService.addRule("obsidianTask", {
+      filter: node => node.nodeName === "P" && node.classList.contains("obsidian-task"),
+      replacement: (content, node) => {
+        const checkbox = node.querySelector('input[type="checkbox"]');
+        const checked = checkbox?.hasAttribute("checked") || checkbox?.checked;
+        return "\n\n- [" + (checked ? "x" : " ") + "] " + content.trim() + "\n\n";
+      }
+    });
+    markdownService.addRule("obsidianWikiLink", {
+      filter: node => node.nodeName === "A" && node.hasAttribute("data-wikilink"),
+      replacement: (content, node) => "[[" + (node.getAttribute("data-wikilink") || content.trim()) + "]]"
+    });
+    markdownService.addRule("obsidianPageMark", {
+      filter: node => node.nodeName === "A" && node.classList.contains("page-mark") && !node.classList.contains("page-auto"),
+      replacement: (_content, node) => {
+        const page = Number(node.getAttribute("data-page"));
+        if (!Number.isInteger(page) || page < 1) return node.textContent;
+        previousPage = page;
+        return includeReferences ? "[[" + pdfName + "#page=" + page + "|Página " + page + "]]" : "Página " + page;
+      }
+    });
+    markdownService.addRule("obsidianMark", {
+      filter: "mark",
+      replacement: content => "==" + content + "=="
+    });
+    markdownService.addRule("obsidianBackground", {
+      filter: node => node.nodeName === "SPAN" && !!node.style.backgroundColor,
+      replacement: content => "==" + content + "=="
+    });
+    markdownService.addRule("obsidianTextColor", {
+      filter: node => node.nodeName === "SPAN" && !!node.style.color,
+      replacement: content => content
+    });
+    markdownService.addRule("obsidianPageReference", {
+      filter: node => ["P", "LI", "H2", "H3", "DIV", "BLOCKQUOTE"].includes(node.nodeName) && node.hasAttribute("data-page") && !node.classList.contains("callout"),
+      replacement: (content, node) => "\n\n" + content.trim() + pageReference(node.getAttribute("data-page")) + "\n\n"
+    });
+    markdownService.addRule("obsidianCheckbox", {
+      filter: node => node.nodeName === "INPUT" && node.type === "checkbox",
+      replacement: () => ""
+    });
+    const created = String(notebook.criadoEm || new Date().toISOString()).slice(0, 10);
+    const updated = String(notebook.atualizadoEm || created).slice(0, 10);
+    let markdown = "---\n";
+    markdown += "title: " + JSON.stringify(notebook.titulo || "Caderno") + "\n";
+    if (notebook.tipo === "apostila") markdown += "source: " + JSON.stringify("[[" + pdfName + "]]") + "\n";
+    markdown += "tags: [caderno-apostila]\ncreated: " + created + "\nupdated: " + updated + "\n---\n\n";
+    for (const page of notebook.paginas || []) {
+      previousPage = null;
+      markdown += "## " + (page.titulo || "Página") + "\n\n";
+      markdown += markdownService.turndown(page.html || "").trim() + "\n\n";
+      for (const [qid, quadro] of Object.entries(page.quadros || {})) {
+        markdown += "![[assets/" + qid + ".svg]]";
+        markdown += pageReference(quadro.pagina) + "\n\n";
+        const traces = (quadro.tracos || []).map(trace => {
+          const points = (trace.points || []).map(point => point.x.toFixed(1) + "," + point.y.toFixed(1)).join(" ");
+          return '<polyline points="' + points + '" fill="none" stroke="' + (trace.cor || "#202020") + '" stroke-width="' + (trace.largura || 2) + '" opacity="' + (trace.tool === "highlight" ? 0.35 : 1) + '" stroke-linecap="round" stroke-linejoin="round"/>';
+        }).join("");
+        zip.folder("assets").file(qid + ".svg", '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="' + (quadro.altura || 180) + '" viewBox="0 0 800 ' + (quadro.altura || 180) + '"><rect width="100%" height="100%" fill="white"/>' + traces + "</svg>");
+      }
+    }
+    const filename = String(notebook.titulo || "Caderno").replace(/[\\/:*?"<>|]/g, "_") + ".md";
+    zip.file(filename, markdown);
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", 'attachment; filename="' + encodeURIComponent(notebook.titulo || "Caderno") + '-obsidian.zip"');
     res.send(await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }));
   } catch (e) { next(e); }
 });

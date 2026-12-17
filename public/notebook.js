@@ -1,12 +1,12 @@
-let notebook, currentPage, timer, saving = false, savePending = false, savedRange = null, currentPdfPage = null;
+let notebook, currentPage, timer, saving = false, savePending = false, savedRange = null, currentPdfPage = null, plainPasteRequested = false;
 const params = new URLSearchParams(location.search);
 const id = params.get("id");
 const editor = document.getElementById("editor");
 const tabs = document.getElementById("tabs");
 const statusEl = document.getElementById("status");
 const pageMargin = document.getElementById("pageMargin");
-const allowedTags = ["b", "strong", "i", "em", "u", "h1", "h2", "h3", "p", "div", "br", "ul", "ol", "li", "span", "blockquote", "a", "mark", "canvas"];
-const allowedAttributes = ["href", "style", "data-page", "data-pos", "class", "title"];
+const allowedTags = ["b", "strong", "i", "em", "u", "h1", "h2", "h3", "p", "div", "br", "ul", "ol", "li", "span", "blockquote", "a", "mark", "canvas", "code", "input"];
+const allowedAttributes = ["href", "style", "data-page", "data-pos", "class", "title", "data-callout", "data-fold", "data-icon", "data-wikilink", "data-tag", "data-task", "type", "checked"];
 const autoPageButton = document.getElementById("autoPage");
 let autoPageEnabled = localStorage.getItem("notebookAutomaticPage") !== "false";
 
@@ -127,7 +127,7 @@ function findEditableBlock(node) {
   if (!node || !editor.contains(node)) return null;
   let element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
   while (element && element !== editor) {
-    if (/^(P|LI|H2|H3)$/.test(element.tagName)) return element;
+    if (/^(P|LI|H2|H3|BLOCKQUOTE)$/.test(element.tagName)) return element;
     if (element.tagName === "DIV" && (element.parentElement === editor || element.parentElement?.tagName === "UL" || element.parentElement?.tagName === "OL")) return element;
     element = element.parentElement;
   }
@@ -231,6 +231,106 @@ function mergeRepeatedSingleCharacterBlocks() {
   return changed;
 }
 
+function isPdfTextLayerHtml(html) {
+  return /(?:class|id)\s*=\s*(["'])[^"']*(?:textLayer|markedContent|endOfContent)[^"']*\1/i.test(html || "");
+}
+
+function reflowPdfText(text) {
+  const paragraphs = [];
+  let lines = [];
+  const flush = () => {
+    const value = lines.join(" ").replace(/[\t ]+/g, " ").trim();
+    if (value) paragraphs.push(value);
+    lines = [];
+  };
+  for (const rawLine of String(text || "").replace(/\u00ad/g, "").replace(/\r\n?/g, "\n").split("\n")) {
+    const line = rawLine.replace(/\u00a0/g, " ").replace(/[\t ]+/g, " ").trim();
+    if (!line) { flush(); continue; }
+    if (!lines.length) { lines.push(line); continue; }
+    const previous = lines[lines.length - 1];
+    if (/[\p{L}]-$/u.test(previous) && /^\p{Ll}/u.test(line)) lines[lines.length - 1] = previous.slice(0, -1) + line;
+    else lines[lines.length - 1] = `${previous} ${line}`;
+  }
+  flush();
+  return paragraphs;
+}
+
+function insertReflowedPdfText(text) {
+  const paragraphs = reflowPdfText(text);
+  if (!paragraphs.length) return false;
+  wrapInlineChildrenAtCaret();
+  const selection = window.getSelection();
+  const range = selection?.rangeCount && editor.contains(selection.anchorNode) ? selection.getRangeAt(0) : null;
+  if (!range) return false;
+  range.deleteContents();
+  const block = findEditableBlock(range.startContainer);
+  const parent = block?.parentNode || editor;
+  const trailing = document.createDocumentFragment();
+  let reference = block?.nextSibling || null;
+  let keepPrefix = false;
+  if (block && parent.contains(range.startContainer)) {
+    const tail = document.createRange();
+    tail.setStart(range.startContainer, range.startOffset);
+    tail.setEnd(block, block.childNodes.length);
+    trailing.append(tail.extractContents());
+    keepPrefix = !!block.textContent.trim();
+    reference = keepPrefix ? block.nextSibling : block;
+  } else if (!block && range.startContainer === editor) {
+    reference = editor.childNodes[range.startOffset] || null;
+  }
+
+  const fragment = document.createDocumentFragment();
+  const pageReference = autoPageEnabled && notebook?.tipo === "apostila" ? currentPdfPage : null;
+  const inserted = paragraphs.map(value => {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = value;
+    if (pageReference) {
+      paragraph.dataset.page = String(pageReference.page);
+      if (Number.isFinite(pageReference.top)) paragraph.dataset.pos = String(pageReference.top);
+      paragraph.classList.add("page-auto", "page-mark");
+    }
+    fragment.append(paragraph);
+    return paragraph;
+  });
+  parent.insertBefore(fragment, reference);
+  if (block) {
+    if (!keepPrefix) block.remove();
+    if (trailing.textContent.trim()) {
+      const suffix = document.createElement(block.tagName.toLowerCase());
+      for (const attribute of [...block.attributes]) suffix.setAttribute(attribute.name, attribute.value);
+      suffix.append(trailing);
+      parent.insertBefore(suffix, reference);
+    }
+  }
+  const last = inserted[inserted.length - 1];
+  const caret = document.createRange();
+  caret.selectNodeContents(last);
+  caret.collapse(false);
+  selection.removeAllRanges();
+  selection.addRange(caret);
+  editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
+  return true;
+}
+
+function insertPlainTextAtSelection(text) {
+  editor.focus();
+  const selection = window.getSelection();
+  let range = selection?.rangeCount && editor.contains(selection.anchorNode) ? selection.getRangeAt(0) : null;
+  if (!range) {
+    range = document.createRange();
+    range.selectNodeContents(editor);
+    range.collapse(false);
+  }
+  range.deleteContents();
+  const node = document.createTextNode(text);
+  range.insertNode(node);
+  range.setStartAfter(node);
+  range.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
+}
+
 function trimLeadingWhitespace(node) {
   if (node?.nodeType !== Node.TEXT_NODE) return;
   node.textContent = node.textContent.replace(/^\s+/, "");
@@ -277,7 +377,7 @@ function requestPageMarginLayout() {
     pageMarginFrame = 0;
     const editorRect = editor.getBoundingClientRect();
     let previousPage = null;
-    const candidates = [...editor.querySelectorAll("p,li,h2,h3,div")].filter(block =>
+    const candidates = [...editor.querySelectorAll("p,li,h2,h3,div,blockquote")].filter(block =>
       block.tagName !== "DIV" || block.parentElement === editor || block.parentElement?.tagName === "UL" || block.parentElement?.tagName === "OL"
     );
     const buttons = [];
@@ -316,6 +416,10 @@ function captureCurrentPage() {
   if (!notebook || !currentPage) return;
   const clone = editor.cloneNode(true);
   clone.querySelectorAll(".canvas-block").forEach(block => block.remove());
+  clone.querySelectorAll('input[type="checkbox"]').forEach(input => {
+    if (input.checked) input.setAttribute("checked", "");
+    else input.removeAttribute("checked");
+  });
   currentPage.html = DOMPurify.sanitize(clone.innerHTML, {
     ALLOWED_TAGS: allowedTags,
     ALLOWED_ATTR: allowedAttributes
@@ -471,6 +575,249 @@ tabs.addEventListener("dblclick", event => {
   }
 });
 
+const calloutTypes = ["note", "abstract", "info", "todo", "tip", "success", "question", "warning", "failure", "danger", "bug", "example", "quote"];
+const calloutAliases = { summary: "abstract", tldr: "abstract", hint: "tip", important: "tip", check: "success", done: "success", help: "question", faq: "question", caution: "warning", attention: "warning", fail: "failure", missing: "failure", error: "danger", cite: "quote" };
+const calloutChoices = [...calloutTypes, ...Object.keys(calloutAliases)];
+const calloutIcons = { note: "ℹ", abstract: "≡", info: "ℹ", todo: "☐", tip: "✦", success: "✓", question: "?", warning: "⚠", failure: "×", danger: "!", bug: "⚙", example: "◇", quote: "❞" };
+const calloutAutocomplete = document.getElementById("obsidianAutocomplete");
+let calloutSuggestionIndex = 0, calloutSuggestionBlock = null, calloutFold = "+";
+
+function canonicalCalloutType(type) {
+  const value = String(type || "note").toLowerCase();
+  return calloutAliases[value] || (calloutTypes.includes(value) ? value : "note");
+}
+
+function editorSelectionRange() {
+  const selection = window.getSelection();
+  if (savedRange && editor.contains(savedRange.commonAncestorContainer)) {
+    selection.removeAllRanges();
+    selection.addRange(savedRange);
+  }
+  if (!selection?.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  return editor.contains(range.commonAncestorContainer) ? range.cloneRange() : null;
+}
+
+function setCaretAtEnd(node) {
+  const selection = window.getSelection(), range = document.createRange();
+  range.selectNodeContents(node);
+  range.collapse(false);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  node.focus?.();
+}
+
+function createCalloutElement(type, fold = calloutFold, title = "") {
+  const originalType = String(type || "note").toLowerCase();
+  const canonical = canonicalCalloutType(type);
+  const quote = document.createElement("blockquote");
+  quote.className = "callout";
+  quote.dataset.callout = calloutChoices.includes(originalType) ? originalType : canonical;
+  quote.dataset.fold = fold || "";
+  const titleNode = document.createElement("div");
+  titleNode.className = "callout-title";
+  titleNode.dataset.icon = calloutIcons[canonical] || "ℹ";
+  titleNode.textContent = title;
+  quote.append(titleNode);
+  if (autoPageEnabled && notebook?.tipo === "apostila" && currentPdfPage) {
+    quote.dataset.page = String(currentPdfPage.page);
+    if (Number.isFinite(currentPdfPage.top)) quote.dataset.pos = String(currentPdfPage.top);
+    quote.classList.add("page-auto", "page-mark");
+  }
+  return quote;
+}
+
+function placeCalloutAtCaret(quote, range) {
+  const block = findEditableBlock(range.startContainer);
+  const parent = block?.parentNode || editor;
+  if (block && parent.contains(range.startContainer)) {
+    range.deleteContents();
+    const tail = document.createRange();
+    tail.setStart(range.startContainer, range.startOffset);
+    tail.setEnd(block, block.childNodes.length);
+    const trailing = tail.extractContents();
+    const keepPrefix = !!block.textContent.trim();
+    const reference = keepPrefix ? block.nextSibling : block;
+    if (!keepPrefix) block.remove();
+    parent.insertBefore(quote, reference);
+    if (trailing.textContent.trim()) {
+      const suffix = document.createElement(block.tagName.toLowerCase());
+      for (const attribute of [...block.attributes]) suffix.setAttribute(attribute.name, attribute.value);
+      suffix.append(trailing);
+      parent.insertBefore(suffix, reference);
+    }
+  } else {
+    range.insertNode(quote);
+  }
+  const body = document.createElement("p");
+  body.append(document.createElement("br"));
+  quote.append(body);
+  setCaretAtEnd(body);
+}
+
+function applyCallout(type, selectedBlocks = null, title = document.getElementById("obsidianCalloutTitle").value) {
+  const range = editorSelectionRange();
+  if (!range) return null;
+  const quote = createCalloutElement(type, calloutFold, title.trim());
+  if (range.collapsed) {
+    placeCalloutAtCaret(quote, range);
+  } else {
+    const blocks = selectedBlocks || [...editor.children].filter(block => !block.classList.contains("canvas-block") && range.intersectsNode(block));
+    if (!blocks.length) {
+      range.insertNode(quote);
+      const body = document.createElement("p"); body.append(document.createElement("br")); quote.append(body); setCaretAtEnd(body);
+    } else {
+      editor.insertBefore(quote, blocks[0]);
+      blocks.forEach(block => quote.append(block));
+    }
+  }
+  calloutAutocomplete?.setAttribute("aria-hidden", "true");
+  schedule();
+  requestPageMarginLayout();
+  return quote;
+}
+
+function createCalloutFromLiteral(block, type, title = "") {
+  const quote = createCalloutElement(type, calloutFold, title);
+  if (block.dataset.page) quote.dataset.page = block.dataset.page;
+  if (block.dataset.pos !== undefined) quote.dataset.pos = block.dataset.pos;
+  if (block.classList.contains("page-auto")) quote.classList.add("page-auto", "page-mark");
+  const body = document.createElement("p");
+  body.append(document.createElement("br"));
+  quote.append(body);
+  block.replaceWith(quote);
+  setCaretAtEnd(body);
+  calloutAutocomplete?.setAttribute("aria-hidden", "true");
+  requestPageMarginLayout();
+  return quote;
+}
+
+function convertTypedCallout() {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || !editor.contains(selection.anchorNode)) return false;
+  const block = findEditableBlock(selection.anchorNode);
+  const match = block?.textContent.match(/^>\s?\[!([a-z-]+)\](?:\s+(.*))?$/i);
+  if (!match) return false;
+  createCalloutFromLiteral(block, match[1], match[2] || "");
+  return true;
+}
+
+function convertObsidianSyntaxBlocks() {
+  let converted = 0;
+  [...editor.children].forEach(block => {
+    if (!isEditorBlock(block)) return;
+    const match = block.textContent.match(/^>\s?\[!([a-z-]+)\](?:\s+(.*))?$/i);
+    if (!match) return;
+    createCalloutFromLiteral(block, match[1], match[2] || "");
+    converted++;
+  });
+  if (converted) schedule();
+  return converted;
+}
+
+function calloutSuggestionsOpen() {
+  return calloutAutocomplete?.getAttribute("aria-hidden") === "false";
+}
+
+function hideCalloutAutocomplete() {
+  calloutAutocomplete?.setAttribute("aria-hidden", "true");
+  calloutSuggestionBlock = null;
+}
+
+function updateCalloutAutocomplete() {
+  const selection = window.getSelection();
+  const block = selection?.rangeCount ? findEditableBlock(selection.anchorNode) : null;
+  const match = (block?.textContent || "").match(/^>\s?\[!([a-z-]*)$/i);
+  if (!match || !calloutAutocomplete) { hideCalloutAutocomplete(); return; }
+  const query = match[1].toLowerCase();
+  const suggestions = calloutChoices.filter(type => type.startsWith(query));
+  if (!suggestions.length) { hideCalloutAutocomplete(); return; }
+  calloutSuggestionBlock = block;
+  calloutSuggestionIndex = 0;
+  calloutAutocomplete.replaceChildren(...suggestions.map((type, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "option");
+    button.dataset.type = type;
+    button.setAttribute("aria-selected", String(index === 0));
+    button.textContent = "[!" + type + "]";
+    return button;
+  }));
+  calloutAutocomplete.setAttribute("aria-hidden", "false");
+  const rect = selection.getRangeAt(0).getBoundingClientRect();
+  calloutAutocomplete.style.left = Math.max(8, rect.left) + "px";
+  calloutAutocomplete.style.top = Math.max(8, rect.bottom + 4) + "px";
+}
+
+function handleCalloutSuggestionKey(event) {
+  const options = [...calloutAutocomplete.querySelectorAll('[role="option"]')];
+  if (event.key === "Escape") { event.preventDefault(); hideCalloutAutocomplete(); return true; }
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    calloutSuggestionIndex = (calloutSuggestionIndex + (event.key === "ArrowDown" ? 1 : options.length - 1)) % options.length;
+    options.forEach((option, index) => option.setAttribute("aria-selected", String(index === calloutSuggestionIndex)));
+    return true;
+  }
+  if (event.key === "Enter" && options.length) {
+    event.preventDefault();
+    if (calloutSuggestionBlock?.isConnected) createCalloutFromLiteral(calloutSuggestionBlock, options[calloutSuggestionIndex].dataset.type);
+    schedule();
+    return true;
+  }
+  return false;
+}
+
+calloutAutocomplete?.addEventListener("mousedown", event => event.preventDefault());
+calloutAutocomplete?.addEventListener("click", event => {
+  const option = event.target.closest('[role="option"]');
+  if (!option || !calloutSuggestionBlock?.isConnected) return;
+  createCalloutFromLiteral(calloutSuggestionBlock, option.dataset.type);
+  schedule();
+});
+
+function applyObsidianInline(kind) {
+  const range = editorSelectionRange();
+  if (!range) return;
+  const selected = !range.collapsed ? range.extractContents() : null;
+  const selectedText = selected?.textContent.trim() || "";
+  if (kind === "task") {
+    const task = document.createElement("p");
+    task.className = "obsidian-task";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.dataset.task = "true";
+    checkbox.setAttribute("contenteditable", "false");
+    const label = document.createElement("span");
+    if (selected) label.append(selected); else label.textContent = "Tarefa";
+    task.append(checkbox, label);
+    const block = findEditableBlock(range.startContainer);
+    if (block?.parentNode) block.parentNode.insertBefore(task, block.nextSibling);
+    else range.insertNode(task);
+    setCaretAtEnd(label);
+    schedule();
+    return;
+  }
+  const element = kind === "mark" ? document.createElement("mark")
+    : kind === "code" ? document.createElement("code")
+      : kind === "wikilink" ? document.createElement("a") : document.createElement("span");
+  if (kind === "wikilink") {
+    const target = selectedText || "link";
+    element.className = "obsidian-wikilink";
+    element.dataset.wikilink = target;
+    element.href = "#" + encodeURIComponent(target);
+    if (selected) element.append(selected); else element.textContent = target;
+  } else if (kind === "tag") {
+    const tag = selectedText.replace(/^#/, "") || "tag";
+    element.className = "obsidian-tag";
+    element.dataset.tag = "#" + tag;
+    element.textContent = "#" + tag;
+  } else if (selected) element.append(selected);
+  else element.textContent = kind === "mark" ? "realce" : "código";
+  range.insertNode(element);
+  setCaretAtEnd(element);
+  schedule();
+}
+
 let formattingCommand = false;
 function executeEditorCommand(command, value) {
   const selection = window.getSelection();
@@ -493,7 +840,13 @@ function executeEditorCommand(command, value) {
 document.querySelector(".toolbar").addEventListener("click", event => {
   const button = event.target.closest("button");
   if (!button) return;
-  if (button.dataset.cmd) {
+  if (button.dataset.obsidianCallout) {
+    applyCallout(button.dataset.obsidianCallout);
+  } else if (button.dataset.obsidianInline) {
+    applyObsidianInline(button.dataset.obsidianInline);
+  } else if (button.id === "convertObsidianSyntax") {
+    convertObsidianSyntaxBlocks();
+  } else if (button.dataset.cmd) {
     executeEditorCommand(button.dataset.cmd, button.dataset.value || null);
   } else if (button.dataset.highlight) {
     applyColor("background-color", button.dataset.highlight);
@@ -502,6 +855,12 @@ document.querySelector(".toolbar").addEventListener("click", event => {
 
 document.getElementById("blockStyle").addEventListener("change", event => {
   executeEditorCommand("formatBlock", event.target.value);
+});
+document.getElementById("obsidianCalloutType").addEventListener("change", event => applyCallout(event.target.value));
+document.getElementById("obsidianCalloutFold").addEventListener("click", event => {
+  calloutFold = calloutFold === "+" ? "-" : "+";
+  event.currentTarget.textContent = calloutFold;
+  event.currentTarget.setAttribute("aria-pressed", String(calloutFold === "-"));
 });
 document.getElementById("applyTextColor").onclick = () => applyColor("color", document.getElementById("textColor").value);
 document.getElementById("applyHighlightColor").onclick = () => applyColor("background-color", document.getElementById("highlightColor").value);
@@ -526,6 +885,10 @@ document.getElementById("print").onclick = () => print();
 document.getElementById("export").onclick = () => {
   location.href = "/api/notebooks/" + encodeURIComponent(id) + "/export";
 };
+document.getElementById("exportObsidian").onclick = () => {
+  const references = document.getElementById("obsidianExportReferences").checked ? "1" : "0";
+  location.href = "/api/notebooks/" + encodeURIComponent(id) + "/export/obsidian?references=" + references;
+};
 document.getElementById("addCanvas").onclick = () => {
   const quadroId = crypto.randomUUID();
   currentPage.quadros[quadroId] = { altura: 180, tracos: [], ...(notebook?.tipo === "apostila" && currentPdfPage ? { pagina: currentPdfPage.page, ...(Number.isFinite(currentPdfPage.top) ? { pos: currentPdfPage.top } : {}) } : {}) };
@@ -536,11 +899,35 @@ document.getElementById("addCanvas").onclick = () => {
 editor.addEventListener("input", () => {
   wrapInlineChildrenAtCaret();
   if (!formattingCommand) addAutomaticPageMark();
+  if (!convertTypedCallout()) updateCalloutAutocomplete();
   requestPageMarginLayout();
   schedule();
 });
-editor.addEventListener("paste", () => setTimeout(() => { wrapInlineChildrenAtCaret(); addAutomaticPageMark(); requestPageMarginLayout(); schedule(); }, 0));
+editor.addEventListener("paste", event => {
+  const plainText = event.clipboardData?.getData("text/plain") || "";
+  if (plainPasteRequested) {
+    plainPasteRequested = false;
+    event.preventDefault();
+    insertPlainTextAtSelection(plainText);
+    return;
+  }
+  if (isPdfTextLayerHtml(event.clipboardData?.getData("text/html") || "")) {
+    if (insertReflowedPdfText(plainText)) event.preventDefault();
+    return;
+  }
+  setTimeout(() => { wrapInlineChildrenAtCaret(); addAutomaticPageMark(); requestPageMarginLayout(); schedule(); }, 0);
+});
 editor.addEventListener("keydown", event => {
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "v") plainPasteRequested = true;
+  if (calloutSuggestionsOpen() && ["ArrowDown", "ArrowUp", "Escape", "Enter"].includes(event.key)) {
+    if (handleCalloutSuggestionKey(event)) return;
+  }
+  if (event.key === "Enter" && convertTypedCallout()) {
+    event.preventDefault();
+    updateCalloutAutocomplete();
+    schedule();
+    return;
+  }
   if (event.key !== "Enter" || event.shiftKey) return;
   const selection = window.getSelection();
   const block = selection?.rangeCount ? findEditableBlock(selection.anchorNode) : null;
@@ -563,6 +950,9 @@ editor.addEventListener("keydown", event => {
     schedule();
   }, 0);
 });
+editor.addEventListener("keyup", event => {
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "v") plainPasteRequested = false;
+});
 editor.addEventListener("click", event => {
   const mark = event.target.closest(".page-mark,.page-reference-button");
   if (mark) {
@@ -570,6 +960,9 @@ editor.addEventListener("click", event => {
     const page = Number(mark.dataset.page), top = Number(mark.dataset.pos);
     navigateToPdf(page, Number.isFinite(top) ? top : undefined);
   }
+});
+editor.addEventListener("change", event => {
+  if (event.target.matches('.obsidian-task input[type="checkbox"]')) schedule();
 });
 document.getElementById("title").addEventListener("input", event => {
   notebook.titulo = event.target.value;
@@ -746,6 +1139,7 @@ function addAutomaticPageMark() {
     requestPageMarginLayout();
     return;
   }
+  if (block.closest("blockquote.callout")?.dataset.page && !block.dataset.page) return;
   if (block.dataset.page || !autoPageEnabled || notebook?.tipo !== "apostila" || !currentPdfPage) return;
   block.dataset.page = String(currentPdfPage.page);
   if (Number.isFinite(currentPdfPage.top)) block.dataset.pos = String(currentPdfPage.top);

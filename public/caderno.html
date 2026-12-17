@@ -56,6 +56,33 @@
     .page-auto { font-size:.78em; vertical-align:baseline; }
     .editor .page-auto.page-mark { display:revert; border-radius:0; background:transparent; color:inherit; padding:0; cursor:text; font-size:inherit; vertical-align:baseline; }
     .editor [data-page] { background-color:transparent; }
+    .editor blockquote.callout { --callout-color:#2563eb; margin:12px 0; padding:8px 12px; border:1px solid color-mix(in srgb,var(--callout-color) 35%,#cbd5e1); border-left:4px solid var(--callout-color); border-radius:8px; background:#f8fafc; color:#172033; }
+    .editor .callout-title { display:flex; align-items:center; gap:8px; min-height:24px; margin-bottom:4px; color:#172033; font-weight:750; }
+    .editor .callout-title::before { content:attr(data-icon); color:var(--callout-color); font-size:16px; }
+    .editor blockquote.callout[data-callout="note"] { --callout-color:#2563eb; background:#eff6ff; }
+    .editor blockquote.callout[data-callout="abstract"],.editor blockquote.callout[data-callout="summary"],.editor blockquote.callout[data-callout="tldr"] { --callout-color:#0f766e; background:#f0fdfa; }
+    .editor blockquote.callout[data-callout="info"] { --callout-color:#0369a1; background:#f0f9ff; }
+    .editor blockquote.callout[data-callout="todo"] { --callout-color:#475569; background:#f8fafc; }
+    .editor blockquote.callout[data-callout="tip"],.editor blockquote.callout[data-callout="hint"],.editor blockquote.callout[data-callout="important"] { --callout-color:#15803d; background:#f0fdf4; }
+    .editor blockquote.callout[data-callout="success"],.editor blockquote.callout[data-callout="check"],.editor blockquote.callout[data-callout="done"] { --callout-color:#15803d; background:#f0fdf4; }
+    .editor blockquote.callout[data-callout="question"],.editor blockquote.callout[data-callout="help"],.editor blockquote.callout[data-callout="faq"] { --callout-color:#7e22ce; background:#faf5ff; }
+    .editor blockquote.callout[data-callout="warning"],.editor blockquote.callout[data-callout="caution"],.editor blockquote.callout[data-callout="attention"] { --callout-color:#a16207; background:#fefce8; }
+    .editor blockquote.callout[data-callout="failure"],.editor blockquote.callout[data-callout="fail"],.editor blockquote.callout[data-callout="missing"] { --callout-color:#c2410c; background:#fff7ed; }
+    .editor blockquote.callout[data-callout="danger"],.editor blockquote.callout[data-callout="error"] { --callout-color:#b91c1c; background:#fef2f2; }
+    .editor blockquote.callout[data-callout="bug"] { --callout-color:#be123c; background:#fff1f2; }
+    .editor blockquote.callout[data-callout="example"] { --callout-color:#6d28d9; background:#f5f3ff; }
+    .editor blockquote.callout[data-callout="quote"],.editor blockquote.callout[data-callout="cite"] { --callout-color:#475569; background:#f8fafc; }
+    .editor blockquote.callout[data-fold="-"] > :not(.callout-title) { display:none; }
+    .editor .obsidian-wikilink { color:#1d4ed8; text-decoration:underline; text-decoration-style:dotted; }
+    .editor .obsidian-tag { display:inline-block; border-radius:999px; padding:0 6px; background:#e0e7ff; color:#3730a3; }
+    .editor code { border-radius:4px; padding:1px 4px; background:#e2e8f0; color:#172033; font:0.92em ui-monospace,monospace; }
+    .obsidian-suggestions { position:fixed; z-index:50; display:none; min-width:190px; max-height:240px; overflow:auto; padding:4px; border:1px solid #94a3b8; border-radius:8px; background:#fff; box-shadow:0 8px 24px rgba(15,23,42,.2); }
+    .obsidian-suggestions[aria-hidden="false"] { display:grid; gap:2px; }
+    .obsidian-suggestions button { min-height:36px; border:0; border-radius:5px; background:transparent; color:#172033; text-align:left; cursor:pointer; }
+    .obsidian-suggestions button[aria-selected="true"], .obsidian-suggestions button:hover { background:#dbeafe; }
+    .obsidian-task { display:flex; align-items:baseline; gap:6px; }
+    .obsidian-task input { min-height:auto; margin:0; accent-color:#2563eb; }
+    .dark .editor blockquote.callout { color:#172033; }
     .canvas-page-mark { align-self:center; font:inherit; text-decoration:none; }
     .editor-workspace { display:flex; flex:1; min-height:0; overflow:hidden; }
     .page-margin { position:relative; flex:0 0 48px; min-width:48px; overflow:visible; }
@@ -138,6 +165,37 @@
         <button data-highlight="#bfdbfe" aria-label="Realce azul"><span class="highlight-swatch blue"></span><span class="button-label">Azul</span></button>
         <button id="removeHighlight" type="button">Limpar formatação</button>
       </div>
+      <div class="tool-group obsidian-tools" aria-label="Obsidian">
+        <span class="tool-group-label">Obsidian</span>
+        <button type="button" data-obsidian-callout="note" data-testid="obsidian-callout-note">Note</button>
+        <button type="button" data-obsidian-callout="info" data-testid="obsidian-callout-info">Info</button>
+        <button type="button" data-obsidian-callout="tip" data-testid="obsidian-callout-tip">Tip</button>
+        <button type="button" data-obsidian-callout="success" data-testid="obsidian-callout-success">Success</button>
+        <button type="button" data-obsidian-callout="question" data-testid="obsidian-callout-question">Question</button>
+        <button type="button" data-obsidian-callout="warning" data-testid="obsidian-callout-warning">Warning</button>
+        <button type="button" data-obsidian-callout="danger" data-testid="obsidian-callout-danger">Danger</button>
+        <button type="button" data-obsidian-callout="example" data-testid="obsidian-callout-example">Example</button>
+        <button type="button" data-obsidian-callout="quote" data-testid="obsidian-callout-quote">Quote</button>
+        <select id="obsidianCalloutType" data-testid="obsidian-callout-type" aria-label="Tipo de callout">
+          <option value="note">note</option><option value="abstract">abstract</option><option value="summary">summary</option><option value="tldr">tldr</option>
+          <option value="info">info</option><option value="todo">todo</option>
+          <option value="tip">tip</option><option value="hint">hint</option><option value="important">important</option>
+          <option value="success">success</option><option value="check">check</option><option value="done">done</option>
+          <option value="question">question</option><option value="help">help</option><option value="faq">faq</option>
+          <option value="warning">warning</option><option value="caution">caution</option><option value="attention">attention</option>
+          <option value="failure">failure</option><option value="fail">fail</option><option value="missing">missing</option>
+          <option value="danger">danger</option><option value="error">error</option>
+          <option value="bug">bug</option><option value="example">example</option><option value="quote">quote</option><option value="cite">cite</option>
+        </select>
+        <button id="obsidianCalloutFold" type="button" aria-pressed="false" data-testid="obsidian-callout-fold" title="Alternar estado dobrável">+</button>
+        <input id="obsidianCalloutTitle" data-testid="obsidian-callout-title" aria-label="Título opcional do callout" placeholder="Título opcional">
+        <button id="convertObsidianSyntax" type="button" data-testid="obsidian-convert-syntax">Converter sintaxe Obsidian</button>
+        <button type="button" data-obsidian-inline="mark" data-testid="obsidian-inline-mark">== Realce ==</button>
+        <button type="button" data-obsidian-inline="wikilink" data-testid="obsidian-inline-wikilink">[[ Link ]]</button>
+        <button type="button" data-obsidian-inline="tag" data-testid="obsidian-inline-tag"># Tag</button>
+        <button type="button" data-obsidian-inline="code" data-testid="obsidian-inline-code">` Código `</button>
+        <button type="button" data-obsidian-inline="task" data-testid="obsidian-inline-task">☐ Tarefa</button>
+      </div>
       <div class="tool-group" aria-label="Páginas">
         <span class="tool-group-label">Página</span>
         <button id="bookmarkPage" data-testid="marcar-pagina" type="button" aria-pressed="false">☆ Marcar página</button>
@@ -149,14 +207,17 @@
         <span class="tool-group-label">Arquivo</span>
         <button id="print" type="button">Imprimir</button>
         <button id="export" data-testid="exportar-caderno" type="button">Exportar ZIP</button>
+        <label class="color-control"><input id="obsidianExportReferences" data-testid="obsidian-export-references" type="checkbox" checked>Referências PDF</label>
+        <button id="exportObsidian" data-testid="exportar-obsidian" type="button">Exportar Obsidian</button>
       </div>
     </div>
+    <div id="obsidianAutocomplete" class="obsidian-suggestions" role="listbox" aria-label="Tipos de callout Obsidian" aria-hidden="true"></div>
     <nav class="tabs" id="tabs" data-testid="lista-paginas" role="tablist" aria-label="Páginas do caderno"></nav>
     <div class="editor-workspace">
       <aside class="page-margin" id="pageMargin" aria-label="Referências de página do PDF"></aside>
       <section class="editor" id="editor" data-testid="conteudo-pagina" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Conteúdo da página"></section>
     </div>
   </main>
-  <script src="/notebook.js?v=20261217-5"></script>
+  <script src="/notebook.js?v=20261217-6"></script>
 </body>
 </html>

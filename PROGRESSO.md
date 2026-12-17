@@ -173,3 +173,14 @@
   - `tests/e2e-covers.js`: presente no fluxo; pulou a verificação visual da miniatura porque Ghostscript não está instalado no host.
   - `tests/e2e-shelf.js` e `tests/e2e-contrast.js`: passaram sem alteração.
   - Assets da biblioteca, leitor e caderno atualizados para `20261217-2`. O script personalizado de salvamento usa `Cache-Control: no-cache, no-store, must-revalidate`; `public/pdfjs/web/viewer.html` permaneceu intacto.
+## Refluxo da colagem do textLayer do PDF.js
+- Data: 2026-12-17
+- Resultado: colagens que incluem o textLayer do PDF.js usam texto puro refluído, juntam linhas, desfazem hífen de quebra antes de minúscula e separam parágrafos apenas por linha em branco. Os parágrafos inseridos recebem a referência da página atual. Ctrl/Cmd+Shift+V mantém a colagem simples e outras origens seguem o comportamento existente. Asset `notebook.js` atualizado para `20261217-6`.
+- Verificações executadas:
+  - Novo `tests/e2e-notebook-pdf-paste.js`: validou cinco linhas, hifenização, dois parágrafos, metadados/margem e Ctrl+Shift+V sem refluxo.
+
+## Ferramentas e exportação Obsidian
+- Data: 2026-12-17
+- Resultado: grupo Obsidian adicionado ao caderno com callouts, marcações inline e tarefas persistentes; nova rota de exportação ZIP mantém o export existente intacto e inclui frontmatter, abas, referências PDF opcionais e SVGs dos quadros.
+- Verificações executadas:
+  - Novos testes Playwright de controles Obsidian e exportação ZIP adicionados ao fluxo `test:all`.
