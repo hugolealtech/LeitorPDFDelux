@@ -1,5 +1,7 @@
 node_modules/
-data/
-exportacao/
+data/*
+!data/.gitkeep
+exportacao/*
+!exportacao/.gitkeep
 apostilas/*.pdf
 *backup*.json
