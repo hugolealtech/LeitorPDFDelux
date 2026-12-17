@@ -11,6 +11,15 @@ async function api(path, options={}) {
 function escapeHtml(s){const e=document.createElement("span");e.textContent=s||"";return e.innerHTML}
 function escapeAttr(s){return escapeHtml(s).replace(/"/g,"&quot;").replace(/'/g,"&#39;")}
 function formatSize(bytes){if(bytes<1024)return bytes+" B";if(bytes<1024*1024)return (bytes/1024).toFixed(1)+" KB";return (bytes/1024/1024).toFixed(1)+" MB"}
+function uploadResultMessage(result,file){
+  if(result.duplicadoDe)return `Enviado — duplicata de ${result.duplicadoDe}`;
+  if(result.compactacao?.metodo==="original"){
+    const reasons={"ja otimizado":"Mantido original (já otimizado)","compactacao desativada":"Original mantido (compactação desativada)","falha na compactacao":"Original mantido (falha na compactação)","limite de tamanho":"Original mantido (acima do limite de compactação)"};
+    return reasons[result.compactacao.motivo]||"Mantido original";
+  }
+  const original=result.tamanhoOriginal||file.size,final=result.tamanhoFinal||result.tamanho||file.size;
+  return `${formatSize(original)} → ${formatSize(final)} (−${Math.max(0,Math.round((1-final/original)*100))}%)`;
+}
 
 let files=[], notebooks=[], disciplines=[], manualFolders=[], active={kind:"all",value:"",name:"Todas as apostilas"}, selected=new Set(), lastIndex=-1, previewItems=[];
 const expandedFolders=new Set(JSON.parse(localStorage.getItem("libraryExpandedFolders")||"[]"));
@@ -18,6 +27,8 @@ const queue=[];
 let running=0;
 let maxConcurrency=2;
 let maxPdfSizeMb=200;
+let libraryMode=localStorage.getItem("libraryViewMode")||"list";
+if(!["list","shelf"].includes(libraryMode))libraryMode="list";
 
 async function loadData(){
   document.getElementById("libraryItems").setAttribute("aria-busy","true");
@@ -190,22 +201,21 @@ function renderItems(){
   items.sort((a,b)=>sort==="size"?b.size-a.size:sort==="mtime"?String(b.mtime||"").localeCompare(String(a.mtime||"")):a.name.localeCompare(b.name,"pt-BR"));
   document.getElementById("activeFolderTitle").textContent=active.name;
   document.getElementById("activeFolderCounts").textContent=`${items.length} itens`;
-  document.getElementById("libraryItems").innerHTML=items.length?items.map((item,index)=>`
-    <div class="library-item ${selected.has(item.kind+":"+item.id)?"selected":""}" data-kind="${item.kind}" data-id="${item.id}" data-index="${index}" data-testid="item-${escapeHtml(item.name)}" draggable="${item.kind==="pdf"}">
-      ${item.kind==="pdf"?`<input type="checkbox" aria-label="Selecionar ${escapeAttr(item.name)}" ${selected.has("pdf:"+item.id)?"checked":""}>`:"<span class=\"item-kind\">C</span>"}
-      <span class="item-kind">${item.kind==="pdf"?"PDF":"C"}</span>
-      <div class="library-item-main"><strong>${escapeHtml(item.name)}</strong><small>${item.kind==="pdf"?(item.orphan?"Arquivo ausente no servidor · registro órfão":formatSize(item.size)+" · "+(item.mtime?new Date(item.mtime).toLocaleDateString("pt-BR"):"")+" · "+(item.annotated?"Anotada":"")+(item.hasNotebook?" · Caderno integrado":"")):"Caderno livre"}</small></div>
-      <div class="item-actions">
-        ${item.kind!=="pdf"||!item.orphan?`<a href="${item.kind==="pdf"?"/leitor.html?id="+encodeURIComponent(item.id):"/caderno.html?id="+encodeURIComponent(item.id)}" data-testid="abrir-${escapeHtml(item.name)}">Abrir</a>`:""}
-        ${item.kind==="pdf"&&item.folder!==pdfFolderPath(item)?`<button class="make-pdf-folder" data-file-id="${item.id}" data-testid="criar-pasta-pdf-${escapeAttr(item.name)}" aria-label="Organizar ${escapeAttr(item.name)} em pasta" type="button">Organizar em pasta</button>`:""}
-        ${item.kind==="pdf"?`<button class="delete-pdf" data-file-id="${item.id}" data-testid="excluir-pdf-${escapeAttr(item.name)}" aria-label="Excluir PDF ${escapeAttr(item.name)}${item.hasNotebook?" e o caderno vinculado":""}" type="button">${item.hasNotebook?"Excluir PDF e caderno":"Excluir PDF"}</button>`:""}
-        ${item.hasNotebook?`<button class="delete-notebook" data-notebook-id="${item.notebookId}" data-testid="excluir-caderno-${escapeAttr(item.name)}" aria-label="Excluir caderno de ${escapeAttr(item.name)}" type="button">Excluir caderno</button>`:""}
-        ${item.kind==="notebook"?`<button class="delete-notebook" data-notebook-id="${item.id}" data-testid="excluir-caderno-${escapeAttr(item.name)}" aria-label="Excluir caderno ${escapeAttr(item.name)}" type="button">Excluir caderno</button>`:""}
-      </div>
-    </div>`).join(""):`<div role="status" data-testid="biblioteca-vazia">Nenhum item nesta pasta.</div>`;
+  document.getElementById("listMode").setAttribute("aria-pressed",String(libraryMode==="list"));
+  document.getElementById("shelfMode").setAttribute("aria-pressed",String(libraryMode==="shelf"));
+  const container=document.getElementById("libraryItems");container.classList.toggle("shelf-view",libraryMode==="shelf");
+  container.innerHTML=items.length?items.map((item,index)=>{
+    const actions=`${item.kind!=="pdf"||!item.orphan?`<a href="${item.kind==="pdf"?"/leitor.html?id="+encodeURIComponent(item.id):"/caderno.html?id="+encodeURIComponent(item.id)}" data-testid="abrir-${escapeHtml(item.name)}">Abrir</a>`:""}${item.kind==="pdf"&&item.folder!==pdfFolderPath(item)?`<button class="make-pdf-folder" data-file-id="${item.id}" data-testid="criar-pasta-pdf-${escapeAttr(item.name)}" aria-label="Organizar ${escapeAttr(item.name)} em pasta" type="button">Organizar em pasta</button>`:""}${item.kind==="pdf"?`<button class="delete-pdf" data-file-id="${item.id}" data-testid="excluir-pdf-${escapeAttr(item.name)}" aria-label="Excluir PDF ${escapeAttr(item.name)}${item.hasNotebook?" e o caderno vinculado":""}" type="button">${item.hasNotebook?"Excluir PDF e caderno":"Excluir PDF"}</button>`:""}${item.hasNotebook?`<button class="delete-notebook" data-notebook-id="${item.notebookId}" data-testid="excluir-caderno-${escapeAttr(item.name)}" aria-label="Excluir caderno de ${escapeAttr(item.name)}" type="button">Excluir caderno</button>`:""}${item.kind==="notebook"?`<button class="delete-notebook" data-notebook-id="${item.id}" data-testid="excluir-caderno-${escapeAttr(item.name)}" aria-label="Excluir caderno ${escapeAttr(item.name)}" type="button">Excluir caderno</button>`:""}`;
+    const checkbox=item.kind==="pdf"?`<input type="checkbox" aria-label="Selecionar ${escapeAttr(item.name)}" ${selected.has("pdf:"+item.id)?"checked":""}>`:"";
+    const href=item.kind==="pdf"?"/leitor.html?id="+encodeURIComponent(item.id):"/caderno.html?id="+encodeURIComponent(item.id);
+    if(libraryMode==="shelf")return `<article class="library-item shelf-card ${selected.has(item.kind+":"+item.id)?"selected":""}" data-kind="${item.kind}" data-id="${item.id}" data-index="${index}" data-testid="item-${escapeHtml(item.name)}" draggable="${item.kind==="pdf"}"><div class="book-cover" tabindex="0" role="link" aria-label="Abrir ${escapeAttr(item.name)}">${checkbox}<div class="cover-generic" ${item.kind==="pdf"&&!item.orphan?"hidden":""}>${item.orphan?"Arquivo ausente":item.kind==="notebook"?"Caderno":"PDF"}</div>${item.kind==="pdf"&&!item.orphan?`<img loading="lazy" decoding="async" src="/api/files/${encodeURIComponent(item.id)}/thumbnail" alt="Capa de ${escapeAttr(item.name)}" onerror="this.hidden=true;this.nextElementSibling.hidden=false">`:""}<div class="cover-generic" ${item.kind==="pdf"&&!item.orphan?"":"hidden"}>${escapeHtml(item.name)}</div>${item.hasNotebook?'<span class="cover-badge">Caderno integrado</span>':""}</div><a class="shelf-title" href="${href}" title="${escapeAttr(item.name)}">${escapeHtml(item.name)}</a><small class="shelf-meta">${item.kind==="pdf"?(item.orphan?"Arquivo ausente":formatSize(item.size)+(item.annotated?" · Anotada":"")):"Caderno livre"}</small><div class="item-actions">${actions}</div></article>`;
+    return `<div class="library-item ${selected.has(item.kind+":"+item.id)?"selected":""}" data-kind="${item.kind}" data-id="${item.id}" data-index="${index}" data-testid="item-${escapeHtml(item.name)}" draggable="${item.kind==="pdf"}">${checkbox}<span class="item-kind">${item.kind==="pdf"?"PDF":"C"}</span><div class="library-item-main"><strong>${escapeHtml(item.name)}</strong><small>${item.kind==="pdf"?(item.orphan?"Arquivo ausente no servidor · registro órfão":formatSize(item.size)+" · "+(item.mtime?new Date(item.mtime).toLocaleDateString("pt-BR"):"")+" · "+(item.annotated?"Anotada":"")+(item.hasNotebook?" · Caderno integrado":"")):"Caderno livre"}</small></div><div class="item-actions">${actions}</div></div>`;
+  }).join(""):`<div role="status" data-testid="biblioteca-vazia">Nenhum item nesta pasta.</div>`;
   bindItems();
   renderSelectionBar();
 }
+document.getElementById("listMode").onclick=()=>{libraryMode="list";localStorage.setItem("libraryViewMode",libraryMode);renderItems()};
+document.getElementById("shelfMode").onclick=()=>{libraryMode="shelf";localStorage.setItem("libraryViewMode",libraryMode);renderItems()};
 function bindItems(){
   document.querySelectorAll(".library-item").forEach(row=>{
     const checkbox=row.querySelector('input[type="checkbox"]');
@@ -222,6 +232,12 @@ function bindItems(){
         lastIndex=index;renderItems();
       }
     };
+    const cover=row.querySelector(".book-cover");
+    if(cover){
+      const open=()=>{if(row.dataset.kind==="pdf"&&row.querySelector(".cover-generic")?.textContent==="Arquivo ausente")return;location.href=row.dataset.kind==="pdf"?"/leitor.html?id="+encodeURIComponent(row.dataset.id):"/caderno.html?id="+encodeURIComponent(row.dataset.id)};
+      cover.onclick=e=>{if(e.target.closest("input"))return;open()};
+      cover.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();open()}};
+    }
     row.ondragstart=e=>{
       const ids=[...selected].filter(k=>k.startsWith("pdf:")).map(k=>k.slice(4));
       const dragIds=ids.includes(row.dataset.id)?ids:row.dataset.kind==="pdf"?[row.dataset.id]:[];
@@ -231,7 +247,12 @@ function bindItems(){
   });
   document.querySelectorAll(".make-pdf-folder").forEach(button=>button.onclick=()=>organizePdfInFolder(button.dataset.fileId));
   document.querySelectorAll(".delete-pdf").forEach(button=>button.onclick=()=>removePdf(button.dataset.fileId));
-  document.querySelectorAll(".delete-notebook").forEach(button=>button.onclick=()=>removeNotebook(button.dataset.notebookId));
+  document.querySelectorAll(".delete-notebook").forEach(button=>button.onclick=()=>{
+    const row=button.closest(".library-item");
+    const linked=files.find(file=>file.id===row?.dataset.id)?.notebookId;
+    const ownId=/^[0-9a-f-]{36}$/i.test(button.dataset.notebookId||"")?button.dataset.notebookId:"";
+    removeNotebook(ownId||linked||(row?.dataset.kind==="notebook"?row.dataset.id:""));
+  });
 }
 function pdfFolderPath(item){
   const base=item.name.replace(/\.pdf$/i,"").trim()||"PDF";
@@ -324,14 +345,15 @@ function startUploadQueue(){
 function sendUpload(item){
   item.status="sending";item.message="Enviando";renderUploadItem(item);running++;
   const xhr=new XMLHttpRequest();item.xhr=xhr;
-  const form=new FormData();form.append("pasta",item.destination||"");form.append("conflito","manter ambos");form.append("files",item.file,item.file.name);
+  const form=new FormData();form.append("pasta",item.destination||"");form.append("conflito","manter ambos");form.append("compactar",document.getElementById("compressOnUpload").checked?"sim":"nao");form.append("nivel",document.getElementById("uploadCompressionLevel").value);form.append("files",item.file,item.file.name);
   xhr.open("POST","/api/files/upload",true);xhr.setRequestHeader("X-Requested-With","XMLHttpRequest");
   xhr.upload.onprogress=e=>{if(e.lengthComputable){item.progress=Math.round(e.loaded/e.total*100);item.message=`Enviando ${item.progress}%`;renderUploadItem(item)}};
-  xhr.onreadystatechange=()=>{if(xhr.readyState!==4)return;running--;if(xhr.status===200){const body=JSON.parse(xhr.responseText);const result=body.arquivos?.[0];if(result?.sucesso){item.status="success";item.message=result.duplicadoDe?`Enviado — duplicata de ${result.duplicadoDe}`:"Enviado"}else if(result?.ignored){item.status="ignored";item.message="Ignorado"}else{item.status="error";item.message=result?.mensagem||"Erro"}}else if(item.status!=="canceled"){item.status="error";item.message="Erro no envio"}renderUploadItem(item);loadData();startUploadQueue()};
+  xhr.onreadystatechange=()=>{if(xhr.readyState!==4)return;running--;if(xhr.status===200){const body=JSON.parse(xhr.responseText);const result=body.arquivos?.[0];if(result?.sucesso){item.status="success";item.message=uploadResultMessage(result,item.file)}else if(result?.ignored){item.status="ignored";item.message="Ignorado"}else{item.status="error";item.message=result?.mensagem||"Erro"}}else if(item.status!=="canceled"){item.status="error";item.message="Erro no envio"}renderUploadItem(item);loadData();startUploadQueue()};
   xhr.onerror=()=>{running--;item.status="error";item.message="Erro de rede";renderUploadItem(item);startUploadQueue()};
   xhr.send(form);
 }
 
+const compressCheckbox=document.getElementById("compressOnUpload"),compressLevel=document.getElementById("uploadCompressionLevel");compressCheckbox.checked=localStorage.getItem("uploadCompressOnImport")!=="false";compressLevel.value=localStorage.getItem("uploadCompressionLevel")||"equilibrado";compressCheckbox.onchange=()=>localStorage.setItem("uploadCompressOnImport",String(compressCheckbox.checked));compressLevel.onchange=()=>localStorage.setItem("uploadCompressionLevel",compressLevel.value);
 document.getElementById("addPdfButton").onclick=()=>document.getElementById("pdfInput").click();
 document.getElementById("pdfInput").onchange=e=>{uploadFiles(e.target.files,active.kind==="all"||active.kind==="none"?"":active.value);e.target.value=""};
 document.getElementById("dropZone").onclick=()=>document.getElementById("pdfInput").click();

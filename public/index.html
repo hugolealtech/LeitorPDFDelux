@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Leitor de Apostilas</title><link rel="stylesheet" href="/app.css?v=20261217-1">
+  <title>Leitor de Apostilas</title><link rel="stylesheet" href="/app.css?v=20261216-4">
   <meta http-equiv="Cache-Control" content="no-cache">
 </head>
 <body>
@@ -27,11 +27,17 @@
             <button id="newNotebook" data-testid="novo-caderno" type="button">Novo caderno</button>
           </div>
         </header>
+        <div class="upload-compression" data-testid="compactacao-upload">
+          <label><input id="compressOnUpload" type="checkbox" checked> Compactar ao importar</label>
+          <select id="uploadCompressionLevel" aria-label="Nível de compactação ao importar"><option value="leve">Leve</option><option value="equilibrado" selected>Equilibrado</option><option value="maximo">Máximo</option></select>
+          <small>A compactação reduz imagens para leitura em tela; o texto continua selecionável e pesquisável.</small>
+        </div>
         <div class="detail-tools">
           <input id="localFilter" data-testid="filtrar-biblioteca" type="search" placeholder="Filtrar nesta pasta">
           <select id="sortFiles" data-testid="ordenar-biblioteca" aria-label="Ordenar">
             <option value="name">Nome</option><option value="mtime">Mais recente</option><option value="size">Tamanho</option>
           </select>
+          <div class="view-switch" role="group" aria-label="Modo de exibição"><button id="listMode" data-testid="modo-lista" type="button" aria-pressed="true">Lista</button><button id="shelfMode" data-testid="modo-estante" type="button" aria-pressed="false">Estante</button></div>
         </div>
         <div id="dropZone" data-testid="zona-soltar" class="drop-zone" tabindex="0" role="button" aria-label="Soltar PDFs para a pasta ativa">Solte PDFs aqui</div>
         <div id="uploadQueue" data-testid="fila-envio" aria-live="polite"></div>
@@ -82,6 +88,6 @@
       <button id="folderDeleteButton" data-testid="excluir-pasta" class="danger-button" type="button">Excluir pasta vazia</button>
     </menu>
   </dialog>
-  <script src="/app.js?v=20261217-1"></script>
+  <script src="/app.js?v=20261216-4"></script>
 </body>
 </html>
