@@ -133,3 +133,16 @@
   - Novos testes unitários em `tests/compress.test.js` validam PDF válido, assinatura inválida, limite e isolamento dos diretórios reais.
   - Novo E2E `tests/e2e-ui.js` cobre biblioteca, leitor e caderno em larguras móvel, tablet e desktop, persistência do alternador e tema escuro.
   - `node -c` nos scripts alterados e `git diff --check` executados após a implementação.
+
+## Rodada 2 — contraste, compactação na importação e estante
+- Data: 2026-12-16
+- Resultado: corrigidas superfícies e textos do tema escuro, mantendo o editor do caderno como papel claro com texto escuro; extraída a compressão para `server/compression.js`, aplicada opcionalmente ao upload com hash original para detecção de duplicatas; adicionadas miniaturas JPEG em cache e a visualização opcional em estante. Lista segue como padrão.
+- Verificações executadas:
+  - `node -c` nos JS alterados e `git diff --check`: passaram.
+  - `npm run test:all`: passou, 23 testes unitários/HTTP e os E2E existentes e novos.
+  - E2E Playwright verificou contraste em biblioteca, caderno e leitor nos dois temas; interação de seleção/mover, barra do caderno, persistência e estante em 360, 390, 768 e 1440 px.
+  - Testes novos verificaram upload sem compactar byte a byte, compactação e hash original, fallback em falha, cache/regeneração/limpeza de miniaturas e 404 HTTP.
+  - `npm audit --omit=dev`: 0 vulnerabilidades.
+  - `docker compose up -d --build`: passou; container `healthy` e `/health` retornou `{"status":"ok"}`.
+  - Smoke check isolado no container Node 22/Ghostscript: miniatura JPEG válida e compressão sem aumento de tamanho, com uma página preservada.
+  - Versão de cache alterada para `20261216-4` nos assets referenciados pelas páginas.

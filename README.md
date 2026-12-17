@@ -22,12 +22,19 @@ Acesse `http://localhost:8096`. Coloque PDFs em `./apostilas` antes ou enquanto 
 - `MIN_FREE_DISK_MB`: folga minima em disco antes de iniciar um upload, padrao `100 MB`.
 - `UPLOAD_CONCURRENCY`: uploads simultaneos no navegador, padrao `2`.
 - `MAX_IMPORT_JSON_MB`: tamanho máximo do JSON de disciplinas, padrão `25`.
+- `COMPRESS_ON_UPLOAD`: compacta PDFs ao importar, padrão `true`; a opção pode ser desligada por arquivo na interface.
+- `UPLOAD_COMPRESSION_LEVEL`: perfil `leve`, `equilibrado` ou `maximo`, padrão `equilibrado`.
+- `UPLOAD_COMPRESSION_MAX_MB`: acima desse tamanho a compressão é pulada para limitar tempo e uso temporário de disco, padrão `150` MB.
 
 ## Adicionar PDFs pela interface
 
 Use **Adicionar PDFs** na area Apostilas ou arraste arquivos sobre a janela. A interface permite selecionar varios PDFs, escolher uma pasta existente ou criar uma nova, acompanhar progresso e cancelar/repetir envios.
 
 O servidor recebe o multipart em streaming, valida assinatura, tamanho, integridade de PDF e protecao por senha. O nome e a subpasta sao sanitizados. Nomes existentes oferecem manter ambos, substituir com backup ou ignorar. PDFs identicos sao sinalizados pela resposta como duplicatas.
+
+### Compactação na importação
+
+A opção **Compactar ao importar** vem marcada e pode ser desligada em cada navegador. A escolha e o nível ficam salvos localmente. Os perfis Leve, Equilibrado e Máximo usam Ghostscript quando disponível e `pdf-lib` como alternativa. Só é gravado um resultado menor que o original e validado com a mesma quantidade de páginas; em falha, timeout, arquivo já otimizado ou tamanho acima de `UPLOAD_COMPRESSION_MAX_MB`, o original é mantido. O hash original também é guardado para que reenviar o mesmo arquivo continue sendo reconhecido como duplicata. A redução atua principalmente nas imagens e mantém o texto selecionável e pesquisável. A etapa usa arquivo temporário adicional; `MIN_FREE_DISK_MB` é preservado como margem e o servidor verifica espaço para essa cópia antes de compactar.
 
 ## Importar disciplinas
 
@@ -38,6 +45,10 @@ Cada disciplina recebe cor, peso e ordem no registro `data/disciplinas.json`. Re
 ## Organizar e mover arquivos
 
 A biblioteca usa pastas à esquerda e itens à direita. Use a caixa de seleção por linha, Ctrl/Cmd+clique ou Shift+clique para selecionar várias apostilas. Ctrl/Cmd+A seleciona todos os PDFs visíveis e Esc limpa a seleção. Arraste para uma pasta ou use **Mover para…**, que é o caminho principal em celulares.
+
+### Exibição em estante
+
+O controle **Lista | Estante** alterna a visualização da pasta atual. Lista continua como padrão. A estante usa miniaturas locais da primeira página, carregadas sob demanda e guardadas em cache; sem Ghostscript ou se a miniatura falhar, aparece uma capa genérica. Filtro, ordenação, seleção, ações e movimentação permanecem disponíveis nos dois modos.
 
 Arquivos externos podem ser soltos sobre uma pasta ou sobre o painel da pasta ativa. Em conflito, escolha manter ambos, substituir com backup ou ignorar. Depois de mover, use **Desfazer** na mensagem por até 10 minutos.
 
