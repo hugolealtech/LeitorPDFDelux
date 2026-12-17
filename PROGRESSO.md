@@ -188,3 +188,8 @@
 - Data: 2026-12-17
 - Resultado: callouts podem ser abandonados por Enter duplo, Escape, setas ou botão; a referência de página fica nos blocos internos e dados antigos do callout migram para o primeiro bloco. O editor justifica parágrafos e listas e alinha títulos à esquerda.
 - Asset do caderno atualizado para `20261217-7`.
+## Colagem estruturada do PDF.js
+- Data: 2026-12-17
+- Resultado: o viewer copia HTML próprio com parágrafos e metadados de página, aplica negrito/itálico quando a fonte corresponde ao texto e mantém o texto puro existente. O caderno sanitiza e preserva a formatação/página, com fallback que reconhece quebras de parágrafo por pontuação e comprimento.
+- Asset do caderno atualizado para `20261217-8`.
+- Verificações: novo `tests/e2e-notebook-callouts-pdf-rich.js` cobre saída/migração de callouts, metadados 3 e 7, cópia PDF.js com fonte Bold/Oblique, colagem rica e fallback.

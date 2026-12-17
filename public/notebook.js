@@ -265,7 +265,11 @@ function reflowPdfText(text) {
 }
 
 function insertReflowedPdfText(text) {
-  const paragraphs = reflowPdfText(text);
+  const paragraphs = reflowPdfText(text).map(text => ({ text }));
+  return insertPdfParagraphs(paragraphs);
+}
+
+function insertPdfParagraphs(paragraphs) {
   if (!paragraphs.length) return false;
   wrapInlineChildrenAtCaret();
   const selection = window.getSelection();
@@ -290,13 +294,16 @@ function insertReflowedPdfText(text) {
 
   const fragment = document.createDocumentFragment();
   const pageReference = autoPageEnabled && notebook?.tipo === "apostila" ? currentPdfPage : null;
-  const inserted = paragraphs.map(value => {
+  const inserted = paragraphs.map(item => {
     const paragraph = document.createElement("p");
-    paragraph.textContent = value;
-    if (pageReference) {
-      paragraph.dataset.page = String(pageReference.page);
-      if (Number.isFinite(pageReference.top)) paragraph.dataset.pos = String(pageReference.top);
-      paragraph.classList.add("page-auto", "page-mark");
+    if (item.html !== undefined) paragraph.innerHTML = item.html;
+    else paragraph.textContent = item.text;
+    const page = item.page || pageReference?.page;
+    if (page) {
+      paragraph.dataset.page = String(page);
+      if (item.pos !== undefined) paragraph.dataset.pos = String(item.pos);
+      else if (item.page === undefined && Number.isFinite(pageReference?.top)) paragraph.dataset.pos = String(pageReference.top);
+      if (item.page === undefined && pageReference) paragraph.classList.add("page-auto", "page-mark");
     }
     fragment.append(paragraph);
     return paragraph;
@@ -319,6 +326,30 @@ function insertReflowedPdfText(text) {
   selection.addRange(caret);
   editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
   return true;
+}
+
+function richPdfParagraphs(html) {
+  const safe = DOMPurify.sanitize(html, { ALLOWED_TAGS: ["p", "strong", "em", "br"], ALLOWED_ATTR: ["data-leitor-pdf", "data-page"] });
+  const template = document.createElement("template");
+  template.innerHTML = safe;
+  const paragraphs = [...template.content.querySelectorAll("p")].map(p => {
+    p.querySelectorAll("br").forEach(br => {
+      let previous = br.previousSibling, next = br.nextSibling;
+      while (previous && previous.nodeType !== Node.TEXT_NODE) previous = previous.lastChild || previous.previousSibling;
+      while (next && next.nodeType !== Node.TEXT_NODE) next = next.firstChild || next.nextSibling;
+      if (previous?.textContent && /[\p{L}]-$/u.test(previous.textContent) && /^\p{Ll}/u.test(next?.textContent || "")) previous.textContent = previous.textContent.replace(/-$/, "");
+      else br.before(document.createTextNode(" "));
+      br.remove();
+    });
+    const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+    const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(node => { node.textContent = node.textContent.replace(/[\t\r\n ]+/g, " "); });
+    const first = nodes.find(node => node.textContent.trim()), last = [...nodes].reverse().find(node => node.textContent.trim());
+    if (first) first.textContent = first.textContent.replace(/^\s+/, "");
+    if (last) last.textContent = last.textContent.replace(/\s+$/, "");
+    return { html: p.innerHTML, page: p.dataset.page ? Number(p.dataset.page) : null };
+  }).filter(item => item.html.replace(/<[^>]*>/g, "").trim());
+  return paragraphs;
 }
 
 function insertPlainTextAtSelection(text) {
@@ -988,7 +1019,13 @@ editor.addEventListener("paste", event => {
     insertPlainTextAtSelection(plainText);
     return;
   }
-  if (isPdfTextLayerHtml(event.clipboardData?.getData("text/html") || "")) {
+  const html = event.clipboardData?.getData("text/html") || "";
+  if (/data-leitor-pdf\s*=\s*["']1["']/i.test(html)) {
+    const paragraphs = richPdfParagraphs(html);
+    if (paragraphs.length && insertPdfParagraphs(paragraphs)) event.preventDefault();
+    return;
+  }
+  if (isPdfTextLayerHtml(html)) {
     if (insertReflowedPdfText(plainText)) event.preventDefault();
     return;
   }

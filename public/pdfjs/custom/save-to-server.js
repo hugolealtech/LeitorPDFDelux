@@ -8,6 +8,70 @@ const waitForApp = () => new Promise(resolve => {
 let dirty = false;
 let ifMatch = null;
 let statusEl;
+const copiedPageText = new Map();
+
+function normalizedPdfText(value) { return String(value || "").replace(/\s+/g, " ").trim(); }
+
+function selectedSpanText(span, range) {
+  const fragment = range.cloneRange();
+  const contents = document.createRange(); contents.selectNodeContents(span);
+  if (fragment.compareBoundaryPoints(Range.START_TO_START, contents) < 0) fragment.setStart(contents.startContainer, contents.startOffset);
+  if (fragment.compareBoundaryPoints(Range.END_TO_END, contents) > 0) fragment.setEnd(contents.endContainer, contents.endOffset);
+  return fragment.toString();
+}
+
+function richCopyHtml(selection, app) {
+  if (!selection?.rangeCount || !selection.toString().trim()) return "";
+  const range = selection.getRangeAt(0);
+  const spans = [...document.querySelectorAll(".page .textLayer span")].filter(span => {
+    try { return range.intersectsNode(span); } catch { return false; }
+  }).map(span => {
+    const pageElement = span.closest(".page"), page = Number(pageElement?.dataset.pageNumber);
+    const text = selectedSpanText(span, range).replace(/\s+/g, " ");
+    if (!text.trim() || !Number.isInteger(page) || page < 1) return null;
+    const rect = span.getBoundingClientRect(), cache = copiedPageText.get(page);
+    const pageSpans = [...document.querySelectorAll(`.page[data-page-number="${page}"] .textLayer span`)];
+    const font = cache?.fontBySpanIndex?.[pageSpans.indexOf(span)] || "";
+    let markup = escapeHtml(text);
+    if (/italic|oblique/i.test(font)) markup = `<em>${markup}</em>`;
+    if (/bold|black|semibold|heavy/i.test(font)) markup = `<strong>${markup}</strong>`;
+    return { page, text, markup, top: rect.top, left: rect.left, width: rect.width, height: rect.height || 1, charWidth: rect.width / Math.max(1, span.textContent.length) };
+  }).filter(Boolean);
+  if (!spans.length) return "";
+
+  const lines = [];
+  for (const span of spans) {
+    let line = lines.find(item => item.page === span.page && Math.abs(item.top - span.top) <= 2);
+    if (!line) { line = { page: span.page, top: span.top, height: span.height, parts: [] }; lines.push(line); }
+    line.parts.push(span);
+  }
+  lines.forEach(line => line.parts.sort((a, b) => a.left - b.left));
+  lines.sort((a, b) => a.page - b.page || a.top - b.top);
+  const paragraphs = [];
+  let current = null, previous = null;
+  for (const line of lines) {
+    const first = line.parts[0];
+    const avgCharWidth = line.parts.reduce((sum, part) => sum + part.charWidth * part.text.length, 0) / Math.max(1, line.parts.reduce((sum, part) => sum + part.text.length, 0));
+    const gap = previous && previous.page === line.page ? line.top - previous.top : 0;
+    const newParagraph = !current || line.page !== current.page || (previous && (gap > 1.4 * Math.max(previous.height, line.height) || first.left - previous.startX > 2 * avgCharWidth));
+    if (newParagraph) { current = { page: line.page, chunks: [] }; paragraphs.push(current); }
+    else current.chunks.push(" ");
+    current.chunks.push(line.parts.map((part, index) => {
+      if (!index) return part.markup;
+      const previousPart = line.parts[index - 1];
+      const gap = part.left - (previousPart.left + previousPart.width);
+      const needsSpace = !/\s$/.test(previousPart.text) && !/^\s/.test(part.text) && gap > 0.35 * Math.max(previousPart.charWidth, part.charWidth);
+      return (needsSpace ? " " : "") + part.markup;
+    }).join(""));
+    line.startX = first.left;
+    previous = line;
+  }
+  return paragraphs.map(paragraph => `<p data-page="${paragraph.page}">${paragraph.chunks.join("")}</p>`).join("");
+}
+
+function escapeHtml(value) {
+  const node = document.createElement("span"); node.textContent = value; return node.innerHTML;
+}
 
 function createStatus() {
   statusEl = document.createElement("div");
@@ -49,6 +113,36 @@ waitForApp().then(app => {
   app.eventBus?.on("pagechanging", event => {
     const top = app.pdfViewer?._location?.top;
     window.parent?.postMessage({ type: "pageChanged", page: event.pageNumber, ...(Number.isFinite(top) ? { top } : {}) }, "*");
+  });
+  app.eventBus?.on("textlayerrendered", event => {
+    const pageNumber = Number(event.pageNumber);
+    if (!Number.isInteger(pageNumber) || !app.pdfDocument) return;
+    app.pdfDocument.getPage(pageNumber).then(async pdfPage => {
+      const content = await pdfPage.getTextContent();
+      const spans = [...document.querySelectorAll(`.page[data-page-number="${pageNumber}"] .textLayer span`)];
+      const textItems = content.items.filter(item => typeof item.str === "string");
+      const entries = textItems.map(item => {
+        let fontName = "";
+        try { fontName = pdfPage.commonObjs.get(item.fontName)?.name || ""; } catch {}
+        return { text: item.str, fontName };
+      });
+      const fontBySpanIndex = {};
+      let cursor = 0, matched = 0;
+      spans.forEach((span, index) => {
+        const found = entries.slice(cursor).findIndex(entry => normalizedPdfText(entry.text) === normalizedPdfText(span.textContent));
+        if (found < 0) return;
+        cursor += found;
+        fontBySpanIndex[index] = entries[cursor]?.fontName || "";
+        cursor++;
+        matched++;
+      });
+      if (matched) copiedPageText.set(pageNumber, { fontBySpanIndex });
+      else copiedPageText.delete(pageNumber);
+    }).catch(() => copiedPageText.delete(pageNumber));
+  });
+  document.addEventListener("copy", event => {
+    const html = richCopyHtml(document.getSelection(), app);
+    if (html && event.clipboardData) event.clipboardData.setData("text/html", `<div data-leitor-pdf="1">${html}</div>`);
   });
   window.addEventListener("message", event => {
     if (event.source !== window.parent || event.origin !== location.origin || event.data?.type !== "goToPage" || !app.pdfViewer) return;
