@@ -19,7 +19,7 @@
 body { margin: 0; min-width: 320px; background: var(--bg); color: var(--text); }
 button, input, select { font: inherit; }
 button { min-height: 44px; cursor: pointer; }
-input, select { min-height: 44px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text); padding: 8px 10px; }
+input, select { min-height: 44px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); padding: 8px 10px; }
 button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
   outline: 3px solid rgba(37, 99, 235, .32);
   outline-offset: 2px;
@@ -186,6 +186,14 @@ main { min-height: calc(100vh - 64px); padding: 16px; }
 }
 .detail-tools input { flex: 1; }
 .detail-tools select { min-width: 150px; }
+.view-switch { display:flex; flex:0 0 auto; border:1px solid var(--border); border-radius:9px; overflow:hidden; }
+.view-switch button { min-height:44px; border:0; background:var(--surface); color:var(--text); padding:0 12px; cursor:pointer; }
+.view-switch button[aria-pressed="true"] { background:var(--primary); color:#fff; }
+.upload-compression { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 10px; color:var(--text); }
+.upload-compression label { display:flex; align-items:center; gap:6px; }
+.upload-compression input { width:20px; height:20px; min-height:20px; }
+.upload-compression select { min-height:36px; padding:4px 8px; }
+.upload-compression small { flex-basis:100%; color:var(--muted); }
 
 .drop-zone {
   min-height: 74px;
@@ -219,6 +227,19 @@ main { min-height: calc(100vh - 64px); padding: 16px; }
 .library-item:hover { background: #f8fafc; border-color: var(--border); }
 .library-item.selected { background: #eff6ff; border-color: #93c5fd; }
 .library-item.dragging { opacity: .55; }
+.shelf-view { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:18px 14px; padding:8px 4px 18px; align-items:stretch; }
+.shelf-card { position:relative; min-width:0; display:flex; flex-direction:column; align-items:stretch; gap:6px; padding:8px 8px 14px; border:1px solid var(--border); border-radius:10px 10px 2px 2px; background:var(--surface); box-shadow:0 5px 12px rgba(15,23,42,.08); }
+.shelf-card::after { content:""; position:absolute; height:6px; left:-5px; right:-5px; bottom:-7px; border-radius:2px; border:1px solid var(--border); background:linear-gradient(var(--surface-soft),var(--surface)); box-shadow:0 3px 4px rgba(15,23,42,.12); }
+.book-cover { position:relative; width:100%; aspect-ratio:3/4; display:grid; place-items:center; overflow:hidden; border:1px solid var(--border); border-left:5px solid #64748b; border-radius:3px 7px 7px 3px; background:linear-gradient(145deg,#dbeafe,#f8fafc); box-shadow:3px 4px 8px rgba(15,23,42,.2); }
+.book-cover img { width:100%; height:100%; object-fit:cover; }
+.book-cover input[type=checkbox] { position:absolute; z-index:2; top:4px; left:4px; width:28px; height:28px; min-height:28px; accent-color:var(--primary); }
+.cover-generic { position:absolute; inset:0; display:grid; place-content:center; padding:12px; overflow-wrap:anywhere; text-align:center; font-weight:800; color:#172033; background:linear-gradient(145deg,#dbeafe,#f8fafc); }
+.cover-generic[hidden] { display:none; }
+.cover-badge { position:absolute; left:5px; right:5px; bottom:5px; padding:3px 5px; border-radius:5px; text-align:center; background:#172033; color:white; font-size:10px; }
+.shelf-title { display:-webkit-box; min-height:2.7em; overflow:hidden; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow-wrap:anywhere; color:var(--text); font-weight:750; text-decoration:none; }
+.shelf-meta { min-height:1.3em; color:var(--muted); font-size:12px; }
+.shelf-card .item-actions { flex:1; align-content:flex-end; justify-content:flex-start; }
+.shelf-card .item-actions button,.shelf-card .item-actions a { min-height:36px; padding:0 7px; font-size:12px; }
 .library-item input[type="checkbox"] { width: 44px; height: 44px; accent-color: var(--primary); }
 .item-kind {
   width: 44px;
@@ -259,7 +280,7 @@ main { min-height: calc(100vh - 64px); padding: 16px; }
   box-shadow: 0 10px 30px rgba(15,23,42,.22);
   padding: 8px 10px;
 }
-.selection-bar button { border: 1px solid #475569; border-radius: 8px; background: #fff; color: var(--text); margin-left: 6px; padding: 0 12px; }
+.selection-bar button { border: 1px solid #475569; border-radius: 8px; background: #fff; color: #172033; margin-left: 6px; padding: 0 12px; }
 
 .upload-item { border: 1px solid var(--border); border-radius: 10px; background: #fff; margin: 8px 0; padding: 10px; }
 .upload-item-head { display:flex; justify-content:space-between; gap:8px; }
@@ -284,7 +305,7 @@ main { min-height: calc(100vh - 64px); padding: 16px; }
   box-shadow: 0 16px 40px rgba(15,23,42,.24);
   padding: 12px;
 }
-.toast button { border:0; border-radius:8px; background:#fff; color:var(--text); margin-left:8px; padding:0 12px; }
+.toast button { border:0; border-radius:8px; background:#fff; color:#172033; margin-left:8px; padding:0 12px; }
 
 dialog {
   max-width: min(480px, calc(100vw - 32px));
@@ -319,6 +340,15 @@ dialog [hidden] { display:none!important; }
 .dark .library-item a { border-color:#475569; color:#93c5fd; }
 .dark .upload-item { background:var(--surface); }
 .dark .detail-actions button:first-child, .dark .folder-actions button:first-child, .dark dialog menu button:last-child { background:var(--primary); color:#fff; }
+.dark .selection-bar button,.dark .toast button { background:#fff; color:#172033; }
+.dark .folder-button.active,.dark .drop-zone:hover,.dark .drop-zone.dragover { color:#bfdbfe; }
+.dark .library-item a,.dark .folder-button.active { color:#bfdbfe; }
+.dark .view-switch button { background:#263447; color:#f8fafc; }
+.dark .view-switch button[aria-pressed="true"] { background:var(--primary); color:#fff; }
+.dark .book-cover { background:linear-gradient(145deg,#dbeafe,#f8fafc); }
+.dark .shelf-card { color:var(--text); }
+.dark .item-actions .delete-notebook,.dark .item-actions .delete-pdf { color:#fecaca; }
+.dark input::placeholder { color:#cbd5e1; opacity:1; }
 
 @media (max-width: 480px) {
   html, body { max-width:100%; overflow-x:hidden; }

@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Caderno 2.0</title>
   <meta http-equiv="Cache-Control" content="no-cache">
-  <script src="/vendor/dompurify.min.js?v=20261217-1"></script>
-  <script src="/vendor/turndown.js?v=20261217-1"></script>
-  <script src="/vendor/jszip.min.js?v=20261217-1"></script>
-  <link rel="stylesheet" href="/app.css?v=20261217-1">
+  <script src="/vendor/dompurify.min.js?v=20261216-4"></script>
+  <script src="/vendor/turndown.js?v=20261216-4"></script>
+  <script src="/vendor/jszip.min.js?v=20261216-4"></script>
+  <link rel="stylesheet" href="/app.css?v=20261216-4">
   <script>if(localStorage.getItem("libraryTheme")=== "dark")document.documentElement.classList.add("dark");if(new URLSearchParams(location.search).get("embedded")=== "1")document.documentElement.classList.add("embedded")</script>
   <style>
     * { box-sizing: border-box; }
@@ -45,6 +45,7 @@
     .page-tab:hover .tab-delete,.page-tab:focus-within .tab-delete{opacity:1}
     .tab-delete:disabled { color:#94a3b8; cursor:not-allowed; }
     .editor { flex:1; min-height:120px; overflow:auto; border:1px solid #d8e1ec; border-radius:0 10px 10px 10px; padding:18px; background:#fff; box-shadow:0 6px 20px rgba(15,23,42,.05); line-height:1.6; overflow-wrap:anywhere; }
+    .editor,.editor p,.editor h1,.editor h2,.editor h3,.editor ul,.editor ol,.editor li,.editor blockquote,.editor .page-mark { color:#172033; }
     .editor:focus { outline:3px solid rgba(37,99,235,.16); }
     .editor h1, .editor h2, .editor h3 { line-height:1.25; }
     .canvas-block { max-width:100%; overflow:hidden; margin:12px 0; border:1px solid #dfe6ef; border-radius:9px; }
@@ -54,6 +55,14 @@
     .page-mark { display:inline-block; border-radius:5px; background:#dbeafe; padding:2px 6px; color:#1e40af; cursor:pointer; }
     .dark body { background:#111827; color:#f8fafc; }
     .dark .notebook,.dark .notebook-header,.dark .toolbar,.dark .tabs,.dark .tool-group,.dark .canvas-tools{background:#1f2937;border-color:#374151}.dark .toolbar button,.dark .toolbar select,.dark .color-control{background:#263447;color:#f8fafc;border-color:#475569}.dark .tool-group-label,.dark .status{color:#cbd5e1}.dark .tabs .page-tab{background:#263447;border-color:#475569}.dark .tab{color:#e2e8f0}.dark .page-tab.active{background:#1e3a5f;border-color:#60a5fa}.dark #title{background:#263447;color:#f8fafc;border-color:#475569}.dark .editor{box-shadow:none}.dark .tab-delete{color:#fecaca}.status{border-radius:999px;padding:5px 9px;font-weight:800}.status[data-state="saved"]{color:#166534;background:#dcfce7}.status[data-state="saving"]{color:#92400e;background:#fef3c7}.status[data-state="error"]{color:#991b1b;background:#fee2e2}.dark .status[data-state="saved"]{color:#86efac;background:#14532d}.dark .status[data-state="saving"]{color:#fde68a;background:#78350f}.dark .status[data-state="error"]{color:#fecaca;background:#7f1d1d}
+    .dark .brand { color:#bfdbfe; }
+    .dark .page-tab.active .tab { color:#bfdbfe; }
+    .dark .editor,.dark .editor p,.dark .editor h1,.dark .editor h2,.dark .editor h3,.dark .editor ul,.dark .editor ol,.dark .editor li,.dark .editor blockquote,.dark .editor .page-mark { color:#172033; }
+    .dark .page-mark { background:#dbeafe; color:#172033; }
+    .dark .toolbar button[aria-pressed="true"] { background:#1e3a5f; color:#bfdbfe; border-color:#60a5fa; }
+    .dark .toolbar button:hover { background:#334155; color:#f8fafc; }
+    .dark .tab-delete:disabled { color:#cbd5e1; }
+    .dark .tabs::before,.dark .tabs::after { z-index:1; }
     @media (max-width:640px) {
       .notebook { padding:8px; gap:6px; }
       .notebook-header { flex-wrap:wrap; gap:6px; }
@@ -124,6 +133,6 @@
     <nav class="tabs" id="tabs" data-testid="lista-paginas" role="tablist" aria-label="Páginas do caderno"></nav>
     <section class="editor" id="editor" data-testid="conteudo-pagina" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Conteúdo da página"></section>
   </main>
-  <script src="/notebook.js?v=20261217-1"></script>
+  <script src="/notebook.js?v=20261216-4"></script>
 </body>
 </html>
