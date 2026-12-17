@@ -4,6 +4,7 @@ const id = params.get("id");
 const editor = document.getElementById("editor");
 const tabs = document.getElementById("tabs");
 const statusEl = document.getElementById("status");
+const pageMargin = document.getElementById("pageMargin");
 const allowedTags = ["b", "strong", "i", "em", "u", "h1", "h2", "h3", "p", "div", "br", "ul", "ol", "li", "span", "blockquote", "a", "mark", "canvas"];
 const allowedAttributes = ["href", "style", "data-page", "data-pos", "class", "title"];
 const autoPageButton = document.getElementById("autoPage");
@@ -109,13 +110,114 @@ function render() {
     ALLOWED_TAGS: allowedTags,
     ALLOWED_ATTR: allowedAttributes
   });
+  const migrated = migrateLegacyAutomaticMarks();
   editor.querySelectorAll(".page-mark").forEach(mark => {
     mark.contentEditable = "false";
     const page = Number(mark.dataset.page);
     if (Number.isInteger(page) && page > 0) mark.title = `Ir para a página ${page} do PDF`;
   });
   Object.entries(currentPage.quadros || {}).forEach(([quadId, quadro]) => insertCanvas(quadId, quadro));
+  requestPageMarginLayout();
+  if (migrated) schedule();
 }
+
+function findEditableBlock(node) {
+  if (!node || !editor.contains(node)) return null;
+  let element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+  while (element && element !== editor) {
+    if (/^(P|LI|H2|H3)$/.test(element.tagName)) return element;
+    if (element.tagName === "DIV" && (element.parentElement === editor || element.parentElement?.tagName === "UL" || element.parentElement?.tagName === "OL")) return element;
+    element = element.parentElement;
+  }
+  if (node?.nodeType === Node.TEXT_NODE && node.parentElement === editor) {
+    const block = document.createElement("div");
+    editor.insertBefore(block, node);
+    block.append(node);
+    return block;
+  }
+  return null;
+}
+
+function trimLeadingWhitespace(node) {
+  if (node?.nodeType !== Node.TEXT_NODE) return;
+  node.textContent = node.textContent.replace(/^\s+/, "");
+  if (!node.textContent) node.remove();
+}
+
+function migrateLegacyAutomaticMarks() {
+  let changed = false;
+  editor.querySelectorAll("a.page-mark.page-auto").forEach(mark => {
+    const block = findEditableBlock(mark);
+    if (!block) return;
+    let first = block.firstChild;
+    while (first?.nodeType === Node.TEXT_NODE && !first.textContent.trim()) first = first.nextSibling;
+    if (first !== mark) return;
+    let firstPage = null, firstPos;
+    while (first?.nodeType === Node.ELEMENT_NODE && first.matches("a.page-mark.page-auto")) {
+      if (firstPage === null) {
+        const page = Number(first.dataset.page);
+        if (Number.isInteger(page) && page > 0) firstPage = page;
+        if (first.dataset.pos !== undefined) firstPos = first.dataset.pos;
+      }
+      const after = first.nextSibling;
+      first.remove();
+      trimLeadingWhitespace(after);
+      first = block.firstChild;
+      while (first?.nodeType === Node.TEXT_NODE && !first.textContent.trim()) first = first.nextSibling;
+      changed = true;
+    }
+    if (block.textContent.trim()) {
+      if (firstPage && !block.hasAttribute("data-page")) block.dataset.page = String(firstPage);
+      if (firstPos !== undefined && !block.hasAttribute("data-pos")) block.dataset.pos = firstPos;
+    } else {
+      block.removeAttribute("data-page");
+      block.removeAttribute("data-pos");
+    }
+  });
+  return changed;
+}
+
+let pageMarginFrame = 0;
+function requestPageMarginLayout() {
+  if (!pageMargin || pageMarginFrame) return;
+  pageMarginFrame = requestAnimationFrame(() => {
+    pageMarginFrame = 0;
+    const editorRect = editor.getBoundingClientRect();
+    let previousPage = null;
+    const candidates = [...editor.querySelectorAll("p,li,h2,h3,div")].filter(block =>
+      block.tagName !== "DIV" || block.parentElement === editor || block.parentElement?.tagName === "UL" || block.parentElement?.tagName === "OL"
+    );
+    const buttons = [];
+    for (const block of candidates) {
+      if (block.classList.contains("canvas-block")) { previousPage = null; continue; }
+      const page = Number(block.dataset.page);
+      if (!Number.isInteger(page) || page < 1) { previousPage = null; continue; }
+      const repeated = page === previousPage;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `page-margin-button${repeated ? " repeat" : ""}`;
+      button.dataset.page = String(page);
+      button.dataset.label = `p. ${page}`;
+      if (Number.isFinite(Number(block.dataset.pos))) button.dataset.pos = block.dataset.pos;
+      button.setAttribute("aria-label", `Ir para a página ${page} do PDF`);
+      button.title = `Ir para a página ${page} do PDF`;
+      if (!repeated) button.textContent = `p. ${page}`;
+      button.style.top = `${Math.max(0, block.getBoundingClientRect().top - editorRect.top)}px`;
+      buttons.push(button);
+      previousPage = page;
+    }
+    pageMargin.replaceChildren(...buttons);
+  });
+}
+
+pageMargin?.addEventListener("click", event => {
+  const button = event.target.closest(".page-margin-button");
+  if (!button) return;
+  navigateToPdf(Number(button.dataset.page), Number.isFinite(Number(button.dataset.pos)) ? Number(button.dataset.pos) : undefined);
+});
+editor.addEventListener("scroll", requestPageMarginLayout, { passive: true });
+if (typeof ResizeObserver !== "undefined") new ResizeObserver(requestPageMarginLayout).observe(editor);
+window.addEventListener("resize", requestPageMarginLayout, { passive: true });
 
 function captureCurrentPage() {
   if (!notebook || !currentPage) return;
@@ -275,22 +377,37 @@ tabs.addEventListener("dblclick", event => {
   }
 });
 
+let formattingCommand = false;
+function executeEditorCommand(command, value) {
+  const selection = window.getSelection();
+  const activeBlock = selection?.rangeCount ? findEditableBlock(selection.anchorNode) : null;
+  editor.focus();
+  formattingCommand = true;
+  document.execCommand(command, false, value || null);
+  formattingCommand = false;
+  const nextSelection = window.getSelection();
+  const nextBlock = nextSelection?.rangeCount ? findEditableBlock(nextSelection.anchorNode) : activeBlock;
+  if (command === "formatBlock" && nextBlock && nextBlock !== activeBlock) {
+    nextBlock.removeAttribute("data-page");
+    nextBlock.removeAttribute("data-pos");
+    addAutomaticPageMark();
+  }
+  schedule();
+  requestPageMarginLayout();
+}
+
 document.querySelector(".toolbar").addEventListener("click", event => {
   const button = event.target.closest("button");
   if (!button) return;
   if (button.dataset.cmd) {
-    editor.focus();
-    document.execCommand(button.dataset.cmd, false, button.dataset.value || null);
-    schedule();
+    executeEditorCommand(button.dataset.cmd, button.dataset.value || null);
   } else if (button.dataset.highlight) {
     applyColor("background-color", button.dataset.highlight);
   }
 });
 
 document.getElementById("blockStyle").addEventListener("change", event => {
-  editor.focus();
-  document.execCommand("formatBlock", false, event.target.value);
-  schedule();
+  executeEditorCommand("formatBlock", event.target.value);
 });
 document.getElementById("applyTextColor").onclick = () => applyColor("color", document.getElementById("textColor").value);
 document.getElementById("applyHighlightColor").onclick = () => applyColor("background-color", document.getElementById("highlightColor").value);
@@ -317,15 +434,42 @@ document.getElementById("export").onclick = () => {
 };
 document.getElementById("addCanvas").onclick = () => {
   const quadroId = crypto.randomUUID();
-  currentPage.quadros[quadroId] = { altura: 180, tracos: [], ...(notebook?.tipo === "apostila" && currentPdfPage ? { pagina: currentPdfPage.page, ...(Number.isFinite(currentPdfPage.top) ? { posicao: currentPdfPage.top } : {}) } : {}) };
+  currentPage.quadros[quadroId] = { altura: 180, tracos: [], ...(notebook?.tipo === "apostila" && currentPdfPage ? { pagina: currentPdfPage.page, ...(Number.isFinite(currentPdfPage.top) ? { pos: currentPdfPage.top } : {}) } : {}) };
   insertCanvas(quadroId, currentPage.quadros[quadroId]);
   schedule();
 };
 
-editor.addEventListener("input", () => { addAutomaticPageMark(); schedule(); });
-editor.addEventListener("paste", () => setTimeout(() => { addAutomaticPageMark(); schedule(); }, 0));
+editor.addEventListener("input", () => {
+  if (!formattingCommand) addAutomaticPageMark();
+  requestPageMarginLayout();
+  schedule();
+});
+editor.addEventListener("paste", () => setTimeout(() => { addAutomaticPageMark(); requestPageMarginLayout(); schedule(); }, 0));
+editor.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.shiftKey) return;
+  const selection = window.getSelection();
+  const block = selection?.rangeCount ? findEditableBlock(selection.anchorNode) : null;
+  if (!block?.dataset.page) return;
+  const page = block.dataset.page, pos = block.dataset.pos;
+  block.removeAttribute("data-page");
+  block.removeAttribute("data-pos");
+  setTimeout(() => {
+    const selectionAfterEnter = window.getSelection();
+    const newBlock = selectionAfterEnter?.rangeCount ? findEditableBlock(selectionAfterEnter.anchorNode) : null;
+    if (newBlock && newBlock !== block) {
+      newBlock.removeAttribute("data-page");
+      newBlock.removeAttribute("data-pos");
+    }
+    if (block.isConnected && block.textContent.trim()) {
+      block.dataset.page = page;
+      if (pos !== undefined) block.dataset.pos = pos;
+    }
+    requestPageMarginLayout();
+    schedule();
+  }, 0);
+});
 editor.addEventListener("click", event => {
-  const mark = event.target.closest(".page-mark");
+  const mark = event.target.closest(".page-mark,.page-reference-button");
   if (mark) {
     event.preventDefault();
     const page = Number(mark.dataset.page), top = Number(mark.dataset.pos);
@@ -347,23 +491,32 @@ window.addEventListener("beforeunload", () => {
   }
 });
 
+function ensureCanvasPageMark(wrapper, quadro) {
+  const tools = wrapper.querySelector(".canvas-tools");
+  tools.querySelector(".canvas-page-mark")?.remove();
+  const page = Number(quadro.pagina);
+  if (!Number.isInteger(page) || page < 1) return;
+  const badge = document.createElement("button");
+  badge.type = "button";
+  badge.className = "page-mark page-reference-button canvas-page-mark";
+  badge.dataset.page = String(page);
+  const pos = quadro.pos ?? quadro.posicao;
+  if (Number.isFinite(Number(pos))) badge.dataset.pos = String(pos);
+  badge.contentEditable = "false";
+  badge.setAttribute("aria-label", `Ir para a página ${page} do PDF`);
+  badge.title = `Ir para a página ${page} do PDF`;
+  badge.textContent = `p. ${page}`;
+  tools.prepend(badge);
+}
+
 function insertCanvas(quadroId, quadro) {
   const wrapper = document.createElement("div");
   wrapper.className = "canvas-block";
   wrapper.dataset.quadro = quadroId;
   wrapper.innerHTML = '<div class="canvas-tools"><select class="tool" aria-label="Ferramenta de desenho"><option value="pen">Caneta</option><option value="highlight">Marca-texto livre</option><option value="circle">Círculo</option><option value="arrow">Seta</option><option value="eraser">Apagar último traço</option></select><input class="color" type="color" value="#202020" aria-label="Cor do traço"><button class="undo" type="button">Desfazer traço</button><button class="clear" type="button">Limpar quadro</button></div><canvas aria-label="Área de desenho"></canvas>';
-  if (Number.isInteger(Number(quadro.pagina)) && Number(quadro.pagina) > 0) {
-    const badge = document.createElement("a");
-    badge.className = "page-mark page-auto canvas-page-mark";
-    badge.href = "#";
-    badge.dataset.page = String(quadro.pagina);
-    if (Number.isFinite(Number(quadro.posicao))) badge.dataset.pos = String(quadro.posicao);
-    badge.contentEditable = "false";
-    badge.title = `Ir para a página ${quadro.pagina} do PDF`;
-    badge.textContent = `p. ${quadro.pagina}`;
-    wrapper.querySelector(".canvas-tools").append(badge);
-  }
+  ensureCanvasPageMark(wrapper, quadro);
   editor.append(wrapper);
+  requestPageMarginLayout();
   setupCanvas(wrapper.querySelector("canvas"), quadro, wrapper);
 }
 
@@ -438,7 +591,14 @@ function setupCanvas(canvas, quadro, wrapper) {
     if (!drawing) return;
     drawing = false;
     if (tool === "eraser") quadro.tracos.pop();
-    else quadro.tracos.push({ tool, cor: color, largura: 2, points });
+    else {
+      quadro.tracos.push({ tool, cor: color, largura: 2, points });
+      if (!quadro.pagina && notebook?.tipo === "apostila" && currentPdfPage) {
+        quadro.pagina = currentPdfPage.page;
+        if (Number.isFinite(currentPdfPage.top)) quadro.pos = currentPdfPage.top;
+        ensureCanvasPageMark(wrapper, quadro);
+      }
+    }
     redraw();
     schedule();
   });
@@ -479,44 +639,23 @@ function navigateToPdf(page, top) {
 }
 
 function addAutomaticPageMark() {
-  if (!autoPageEnabled || notebook?.tipo !== "apostila" || !currentPdfPage) return;
   const selection = window.getSelection();
   if (!selection?.rangeCount || !editor.contains(selection.anchorNode)) return;
-  let element = selection.anchorNode.nodeType === Node.ELEMENT_NODE ? selection.anchorNode : selection.anchorNode.parentElement;
-  let block = null;
-  while (element && element !== editor) {
-    if (/^(P|LI|H2|H3|BLOCKQUOTE)$/.test(element.tagName)) { block = element; break; }
-    if (element.tagName === "DIV" && (element.parentElement === editor || element.parentElement?.tagName === "UL" || element.parentElement?.tagName === "OL")) { block = element; break; }
-    element = element.parentElement;
-  }
-  if (!block && selection.anchorNode?.nodeType === Node.TEXT_NODE && selection.anchorNode.parentElement === editor) {
-    block = document.createElement("div");
-    editor.insertBefore(block, selection.anchorNode);
-    block.append(selection.anchorNode);
-  }
+  const block = findEditableBlock(selection.anchorNode);
   if (!block) return;
-  let first = block.firstChild;
-  while (first?.nodeType === Node.TEXT_NODE && !first.textContent.trim()) first = first.nextSibling;
-  if (first?.nodeType === Node.ELEMENT_NODE && first.matches(".page-mark")) return;
-  const range = selection.getRangeAt(0).cloneRange();
-  const mark = document.createElement("a");
-  mark.className = "page-mark page-auto";
-  mark.href = "#";
-  mark.dataset.page = String(currentPdfPage.page);
-  if (Number.isFinite(currentPdfPage.top)) mark.dataset.pos = String(currentPdfPage.top);
-  mark.contentEditable = "false";
-  mark.title = `Ir para a página ${currentPdfPage.page} do PDF`;
-  mark.textContent = `p. ${currentPdfPage.page}`;
-  const space = document.createTextNode(" ");
-  block.insertBefore(mark, block.firstChild);
-  block.insertBefore(space, mark.nextSibling);
-  if (range.startContainer === block && range.endContainer === block) {
-    const offset = Math.min(block.childNodes.length, range.startOffset + 2);
-    range.setStart(block, offset);
-    range.setEnd(block, offset);
+  if (!block.textContent.trim()) {
+    const wasAutomatic = block.classList.contains("page-auto");
+    block.removeAttribute("data-page");
+    block.removeAttribute("data-pos");
+    if (wasAutomatic) block.classList.remove("page-auto", "page-mark");
+    requestPageMarginLayout();
+    return;
   }
-  selection.removeAllRanges();
-  selection.addRange(range);
+  if (block.dataset.page || !autoPageEnabled || notebook?.tipo !== "apostila" || !currentPdfPage) return;
+  block.dataset.page = String(currentPdfPage.page);
+  if (Number.isFinite(currentPdfPage.top)) block.dataset.pos = String(currentPdfPage.top);
+  block.classList.add("page-auto", "page-mark");
+  requestPageMarginLayout();
 }
 
 window.parent?.postMessage({ type: "pageChangedReady" }, location.origin);

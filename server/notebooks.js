@@ -89,7 +89,9 @@ async function listNotebooks() {
 }
 
 function stripHtml(html) {
-  return String(html).replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  return String(html)
+    .replace(/<a\b(?=[^>]*\bclass\s*=\s*(["'])[^"']*\bpage-auto\b[^"']*\1)[^>]*>[\s\S]*?<\/a\s*>/gi, " ")
+    .replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 }
 
 async function rebuildSearchIndex() {

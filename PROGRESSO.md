@@ -147,6 +147,14 @@
   - Smoke check isolado no container Node 22/Ghostscript: miniatura JPEG válida e compressão sem aumento de tamanho, com uma página preservada.
   - Versão de cache alterada para `20261216-4` nos assets referenciados pelas páginas.
 
+## Rodada 4 — referências de página fora do texto do caderno
+- Data: 2026-12-17
+- Resultado: selos automáticos agora ficam como `data-page`/`data-pos` nos blocos e são exibidos na margem, com navegação acessível e agrupamento por sequência. A migração remove os links automáticos antigos ao abrir e salvar o caderno; marcadores manuais permanecem. Quadros recebem e exportam referência de página. O Markdown exporta comentários `<!-- p. N -->`, e a busca ignora rótulos automáticos legados. Criado E2E Playwright dedicado; atualizado apenas o teste legado autorizado para refletir a exclusão dos selos automáticos da busca. Script do caderno atualizado para `20261217-4`.
+- Verificações executadas:
+  - `npm run test:all`: passou, 23 testes unitários e todos os E2Es executados; o E2E visual das capas foi ignorado porque Ghostscript não está instalado no host.
+  - Novo `tests/e2e-notebook-page-meta.js`: validou páginas 1/3 sem texto de selo, parágrafo vazio, margem e navegação, quadro na página 2, migração do formato antigo, marcador manual, ZIP/Markdown limpos e ausência dos selos na busca.
+  - `node -c` nos scripts alterados e `git diff --check`: passaram.
+
 ## Miniaturas da biblioteca e páginas automáticas no caderno
 - Data: 2026-12-17
 - Resultado: corrigida a sobreposição do fallback sobre a miniatura da estante; adicionadas capas pequenas na lista e caixas de seleção com visual compacto e área de toque de 44 px. Cadernos vinculados agora carimbam blocos novos com a página atual do PDF, preservam a página em edições posteriores e permitem navegar pelo selo, incluindo posição vertical quando disponível. Cadernos livres e conteúdo antigo seguem sem carimbos automáticos.

@@ -466,12 +466,24 @@ app.get("/api/notebooks/:id/export", async (req, res, next) => {
     if (!notebook) return error(res, 404, "NOTEBOOK_NOT_FOUND", "Caderno nao encontrado");
     const zip = new JSZip();
     const turndown = new TurndownService({ headingStyle: "atx", bulletListMarker: "-" });
+    let previousAutoPage = null;
+    turndown.addRule("pageMetadata", {
+      filter: node => ["P", "LI", "H2", "H3", "DIV"].includes(node.nodeName) && node.hasAttribute("data-page"),
+      replacement: (content, node) => {
+        const page = Number(node.getAttribute("data-page"));
+        if (!Number.isInteger(page) || page < 1 || page === previousAutoPage) return content;
+        previousAutoPage = page;
+        return `${content}\n\n<!-- p. ${page} -->`;
+      }
+    });
     let md = `# ${notebook.titulo}\n\n`;
     for (const page of notebook.paginas || []) {
+      previousAutoPage = null;
       md += `## ${page.titulo}\n\n`;
       md += turndown.turndown(page.html || "") + "\n\n";
       for (const [qid, quadro] of Object.entries(page.quadros || {})) {
         md += `![Quadro ${qid}](assets/${qid}.svg)\n\n`;
+        if (Number.isInteger(Number(quadro.pagina)) && Number(quadro.pagina) > 0) md += `<!-- p. ${Number(quadro.pagina)} -->\n\n`;
         const traces = (quadro.tracos || []).map(t => {
           const pts = (t.points || []).map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
           return `<polyline points="${pts}" fill="none" stroke="${t.cor || "#202020"}" stroke-width="${t.largura || 2}" opacity="${t.tool === "highlight" ? 0.35 : 1}" stroke-linecap="round" stroke-linejoin="round"/>`;

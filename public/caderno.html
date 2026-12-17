@@ -8,7 +8,7 @@
   <script src="/vendor/dompurify.min.js?v=20261217-2"></script>
   <script src="/vendor/turndown.js?v=20261217-2"></script>
   <script src="/vendor/jszip.min.js?v=20261217-2"></script>
-  <link rel="stylesheet" href="/app.css?v=20261217-2">
+  <link rel="stylesheet" href="/app.css?v=20261217-3">
   <script>if(localStorage.getItem("libraryTheme")=== "dark")document.documentElement.classList.add("dark");if(new URLSearchParams(location.search).get("embedded")=== "1")document.documentElement.classList.add("embedded")</script>
   <style>
     * { box-sizing: border-box; }
@@ -54,7 +54,17 @@
     .canvas-tools button, .canvas-tools select, .canvas-tools input { min-height:44px; }.canvas-tools .tool,.canvas-tools .color,.canvas-tools .undo,.canvas-tools .clear{min-width:44px}
     .page-mark { display:inline-block; white-space:nowrap; border-radius:5px; background:#dbeafe; padding:2px 6px; color:#1e40af; cursor:pointer; }
     .page-auto { font-size:.78em; vertical-align:baseline; }
+    .editor .page-auto.page-mark { display:revert; border-radius:0; background:transparent; color:inherit; padding:0; cursor:text; font-size:inherit; vertical-align:baseline; }
     .canvas-page-mark { align-self:center; font:inherit; text-decoration:none; }
+    .editor-workspace { display:flex; flex:1; min-height:0; overflow:hidden; }
+    .page-margin { position:relative; flex:0 0 48px; min-width:48px; overflow:visible; }
+    .page-margin-button { position:absolute; left:1px; z-index:2; display:block; width:45px; min-height:24px; padding:3px 2px; border:1px solid #93c5fd; border-radius:5px; background:#dbeafe; color:#172033; font:11px/1.2 system-ui,sans-serif; text-align:center; cursor:pointer; }
+    .page-margin-button.repeat { left:21px; width:4px; min-height:20px; padding:0; border:0; border-radius:3px; background:#334155; }
+    .page-margin-button.repeat::after { content:attr(data-label); position:absolute; display:none; left:7px; top:-2px; z-index:4; width:max-content; padding:4px 6px; border:1px solid #64748b; border-radius:4px; background:#fff; color:#172033; font:11px/1.2 system-ui,sans-serif; }
+    .page-margin-button.repeat:hover::after,.page-margin-button.repeat:focus-visible::after { display:block; }
+    .dark .page-margin-button { border-color:#93c5fd; background:#dbeafe; color:#172033; }
+    .dark .page-margin-button.repeat { border:0; background:#475569; }
+    .dark .page-margin-button.repeat::after { border-color:#cbd5e1; background:#111827; color:#f8fafc; }
     .dark body { background:#111827; color:#f8fafc; }
     .dark .notebook,.dark .notebook-header,.dark .toolbar,.dark .tabs,.dark .tool-group,.dark .canvas-tools{background:#1f2937;border-color:#374151}.dark .toolbar button,.dark .toolbar select,.dark .color-control{background:#263447;color:#f8fafc;border-color:#475569}.dark .tool-group-label,.dark .status{color:#cbd5e1}.dark .tabs .page-tab{background:#263447;border-color:#475569}.dark .tab{color:#e2e8f0}.dark .page-tab.active{background:#1e3a5f;border-color:#60a5fa}.dark #title{background:#263447;color:#f8fafc;border-color:#475569}.dark .editor{box-shadow:none}.dark .tab-delete{color:#fecaca}.status{border-radius:999px;padding:5px 9px;font-weight:800}.status[data-state="saved"]{color:#166534;background:#dcfce7}.status[data-state="saving"]{color:#92400e;background:#fef3c7}.status[data-state="error"]{color:#991b1b;background:#fee2e2}.dark .status[data-state="saved"]{color:#86efac;background:#14532d}.dark .status[data-state="saving"]{color:#fde68a;background:#78350f}.dark .status[data-state="error"]{color:#fecaca;background:#7f1d1d}
     .dark .brand { color:#bfdbfe; }
@@ -76,6 +86,10 @@
       .toolbar .button-label { display:none; }
       .tab-delete { opacity:1; }
       .editor { padding:12px; }
+      .page-margin { flex-basis:36px; min-width:36px; }
+      .page-margin-button { left:0; width:35px; font-size:11px; }
+      .page-margin-button.repeat { left:16px; width:4px; }
+      .page-margin-button.repeat::after { left:5px; }
     }
     .embedded .notebook { padding:6px; gap:4px; }
     .embedded .notebook-header { min-height:44px; }
@@ -83,7 +97,10 @@
       html, body { height:auto; overflow:visible; background:#fff; }
       .notebook { height:auto; padding:0; }
       .notebook-header, .toolbar, .tabs, .canvas-tools, .status { display:none!important; }
-      .editor { overflow:visible; border:0; box-shadow:none; padding:0; }
+      .editor-workspace { flex:initial; min-height:0; overflow:visible; }
+      .page-margin { flex-basis:48px; min-width:48px; overflow:visible; }
+      .page-margin-button { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+      .editor { flex:1; height:auto; overflow:visible; border:0; box-shadow:none; padding:0; }
     }
   </style>
 </head>
@@ -134,8 +151,11 @@
       </div>
     </div>
     <nav class="tabs" id="tabs" data-testid="lista-paginas" role="tablist" aria-label="Páginas do caderno"></nav>
-    <section class="editor" id="editor" data-testid="conteudo-pagina" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Conteúdo da página"></section>
+    <div class="editor-workspace">
+      <aside class="page-margin" id="pageMargin" aria-label="Referências de página do PDF"></aside>
+      <section class="editor" id="editor" data-testid="conteudo-pagina" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Conteúdo da página"></section>
+    </div>
   </main>
-  <script src="/notebook.js?v=20261217-2"></script>
+  <script src="/notebook.js?v=20261217-4"></script>
 </body>
 </html>

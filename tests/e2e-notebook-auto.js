@@ -74,7 +74,7 @@ async function main() {
     const storedHtml = stored.paginas[0].html;
     if (!storedHtml.includes('data-pos=') || storedHtml.includes('contenteditable=')) throw new Error("A sanitização não preservou data-pos ou persistiu contenteditable");
     const searchResults = await fetch(`${base}/api/search?q=${encodeURIComponent("p. 3")}`).then(response => response.json());
-    if (!searchResults.some(item => item.notebookId === notebook.id && item.snippet.includes("p. 3"))) throw new Error("O selo não entrou no índice de busca");
+    if (searchResults.some(item => item.notebookId === notebook.id)) throw new Error("O selo automático entrou no índice de busca");
     const exportResponse = await fetch(`${base}/api/notebooks/${notebook.id}/export`);
     const archive = await JSZip.loadAsync(await exportResponse.arrayBuffer());
     const markdown = await archive.file(`${notebook.titulo}.md`).async("string");
