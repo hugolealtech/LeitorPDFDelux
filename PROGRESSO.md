@@ -184,3 +184,7 @@
 - Resultado: grupo Obsidian adicionado ao caderno com callouts, marcações inline e tarefas persistentes; nova rota de exportação ZIP mantém o export existente intacto e inclui frontmatter, abas, referências PDF opcionais e SVGs dos quadros.
 - Verificações executadas:
   - Novos testes Playwright de controles Obsidian e exportação ZIP adicionados ao fluxo `test:all`.
+## Saída e paginação dos callouts
+- Data: 2026-12-17
+- Resultado: callouts podem ser abandonados por Enter duplo, Escape, setas ou botão; a referência de página fica nos blocos internos e dados antigos do callout migram para o primeiro bloco. O editor justifica parágrafos e listas e alinha títulos à esquerda.
+- Asset do caderno atualizado para `20261217-7`.

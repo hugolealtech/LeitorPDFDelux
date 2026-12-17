@@ -113,6 +113,8 @@ function render() {
   });
   const migrated = migrateLegacyAutomaticMarks();
   const mergedBugBlocks = mergeRepeatedSingleCharacterBlocks();
+  const migratedCalloutPages = migrateCalloutPageMetadata();
+  editor.querySelectorAll(":scope > blockquote.callout:last-child").forEach(ensureCalloutExitParagraph);
   editor.querySelectorAll(".page-mark").forEach(mark => {
     mark.contentEditable = "false";
     const page = Number(mark.dataset.page);
@@ -120,14 +122,15 @@ function render() {
   });
   Object.entries(currentPage.quadros || {}).forEach(([quadId, quadro]) => insertCanvas(quadId, quadro));
   requestPageMarginLayout();
-  if (migrated || mergedBugBlocks) schedule();
+  if (migrated || mergedBugBlocks || migratedCalloutPages) schedule();
 }
 
 function findEditableBlock(node) {
   if (!node || !editor.contains(node)) return null;
   let element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
   while (element && element !== editor) {
-    if (/^(P|LI|H2|H3|BLOCKQUOTE)$/.test(element.tagName)) return element;
+    if (/^(P|LI|H2|H3)$/.test(element.tagName)) return element;
+    if (element.tagName === "BLOCKQUOTE" && !element.classList.contains("callout")) return element;
     if (element.tagName === "DIV" && (element.parentElement === editor || element.parentElement?.tagName === "UL" || element.parentElement?.tagName === "OL")) return element;
     element = element.parentElement;
   }
@@ -142,13 +145,13 @@ function wrapInlineRun(nodes, selection) {
   if (!nodes.length) return;
   const first = nodes[0], last = nodes[nodes.length - 1];
   const parent = first.parentNode;
-  if (parent !== editor) return;
-  const startIndex = [...editor.childNodes].indexOf(first);
-  const anchorAtEditor = selection?.anchorNode === editor;
-  const anchorOffset = anchorAtEditor ? selection.anchorOffset : -1;
-  const includesAnchorBoundary = anchorAtEditor && anchorOffset >= startIndex && anchorOffset <= startIndex + nodes.length;
+  if (parent !== editor && !(parent.matches?.("blockquote.callout"))) return;
+  const startIndex = [...parent.childNodes].indexOf(first);
+  const anchorAtParent = selection?.anchorNode === parent;
+  const anchorOffset = anchorAtParent ? selection.anchorOffset : -1;
+  const includesAnchorBoundary = anchorAtParent && anchorOffset >= startIndex && anchorOffset <= startIndex + nodes.length;
   const paragraph = document.createElement("p");
-  editor.insertBefore(paragraph, first);
+  parent.insertBefore(paragraph, first);
   nodes.forEach(node => paragraph.append(node));
   if (includesAnchorBoundary) {
     selection.collapse(paragraph, Math.max(0, Math.min(nodes.length, anchorOffset - startIndex)));
@@ -161,16 +164,20 @@ function wrapInlineRun(nodes, selection) {
 function wrapInlineChildrenAtCaret() {
   const selection = window.getSelection();
   if (!selection?.rangeCount || !editor.contains(selection.anchorNode)) return null;
-  let top = selection.anchorNode === editor
-    ? editor.childNodes[Math.min(selection.anchorOffset, editor.childNodes.length - 1)] || editor.childNodes[editor.childNodes.length - 1]
+  const callout = selection.anchorNode.closest?.("blockquote.callout") || selection.anchorNode.parentElement?.closest("blockquote.callout");
+  if (selection.anchorNode.closest?.(".callout-title") || selection.anchorNode.parentElement?.closest(".callout-title")) return null;
+  const parent = callout || editor;
+  let top = selection.anchorNode === parent
+    ? parent.childNodes[Math.min(selection.anchorOffset, parent.childNodes.length - 1)] || parent.childNodes[parent.childNodes.length - 1]
     : selection.anchorNode;
-  while (top?.parentNode !== editor && top?.parentNode) top = top.parentNode;
+  while (top?.parentNode !== parent && top?.parentNode) top = top.parentNode;
   if (!top || isEditorBlock(top)) return null;
-  const children = [...editor.childNodes], index = children.indexOf(top);
+  const children = [...parent.childNodes], index = children.indexOf(top);
   if (index < 0) return null;
   let start = index, end = index + 1;
-  while (start > 0 && !isEditorBlock(children[start - 1])) start--;
-  while (end < children.length && !isEditorBlock(children[end])) end++;
+  const isBoundary = node => isEditorBlock(node) || node?.classList?.contains("callout-title");
+  while (start > 0 && !isBoundary(children[start - 1])) start--;
+  while (end < children.length && !isBoundary(children[end])) end++;
   return wrapInlineRun(children.slice(start, end), selection)?.paragraph || null;
 }
 
@@ -237,18 +244,20 @@ function isPdfTextLayerHtml(html) {
 
 function reflowPdfText(text) {
   const paragraphs = [];
+  const sourceLines = String(text || "").replace(/\u00ad/g, "").replace(/\r\n?/g, "\n").split("\n").map(line => line.replace(/\u00a0/g, " ").replace(/[\t ]+/g, " ").trim());
+  const averageLength = sourceLines.filter(Boolean).reduce((sum, line) => sum + line.length, 0) / Math.max(1, sourceLines.filter(Boolean).length);
   let lines = [];
   const flush = () => {
     const value = lines.join(" ").replace(/[\t ]+/g, " ").trim();
     if (value) paragraphs.push(value);
     lines = [];
   };
-  for (const rawLine of String(text || "").replace(/\u00ad/g, "").replace(/\r\n?/g, "\n").split("\n")) {
-    const line = rawLine.replace(/\u00a0/g, " ").replace(/[\t ]+/g, " ").trim();
+  for (const line of sourceLines) {
     if (!line) { flush(); continue; }
     if (!lines.length) { lines.push(line); continue; }
     const previous = lines[lines.length - 1];
     if (/[\p{L}]-$/u.test(previous) && /^\p{Ll}/u.test(line)) lines[lines.length - 1] = previous.slice(0, -1) + line;
+    else if (/[.:;?!]$/.test(previous) && /^[\p{Lu}\d]/u.test(line) && previous.length < averageLength * 0.8) { flush(); lines.push(line); }
     else lines[lines.length - 1] = `${previous} ${line}`;
   }
   flush();
@@ -370,6 +379,71 @@ function migrateLegacyAutomaticMarks() {
   return changed;
 }
 
+function migrateCalloutPageMetadata() {
+  let changed = false;
+  editor.querySelectorAll("blockquote.callout[data-page]").forEach(callout => {
+    const firstBlock = callout.querySelector("p,li,h2,h3");
+    if (firstBlock && !firstBlock.hasAttribute("data-page")) {
+      firstBlock.dataset.page = callout.dataset.page;
+      if (callout.dataset.pos !== undefined) firstBlock.dataset.pos = callout.dataset.pos;
+    }
+    callout.removeAttribute("data-page");
+    callout.removeAttribute("data-pos");
+    callout.classList.remove("page-auto", "page-mark");
+    changed = true;
+  });
+  return changed;
+}
+
+function ensureCalloutExitParagraph(callout) {
+  if (!callout?.isConnected || callout.parentElement !== editor || callout.nextElementSibling) return callout?.nextElementSibling || null;
+  const paragraph = document.createElement("p");
+  paragraph.append(document.createElement("br"));
+  editor.insertBefore(paragraph, callout.nextSibling);
+  return paragraph;
+}
+
+function placeCaretAtStart(node) {
+  const range = document.createRange(), selection = window.getSelection();
+  range.selectNodeContents(node);
+  range.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  editor.focus();
+}
+
+function exitCallout(callout, before = false) {
+  if (!callout?.isConnected) return;
+  let paragraph = before ? callout.previousElementSibling : callout.nextElementSibling;
+  if (!paragraph || paragraph.tagName !== "P") {
+    paragraph = document.createElement("p");
+    paragraph.append(document.createElement("br"));
+    editor.insertBefore(paragraph, before ? callout : callout.nextSibling);
+  }
+  before ? placeCaretAtStart(paragraph) : setCaretAtEnd(paragraph);
+  requestPageMarginLayout();
+  schedule();
+}
+
+function moveCaretOutOfCallout(event) {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || !editor.contains(selection.anchorNode)) return false;
+  const callout = selection.anchorNode.parentElement?.closest("blockquote.callout") || selection.anchorNode.closest?.("blockquote.callout");
+  if (!callout) return false;
+  const block = findEditableBlock(selection.anchorNode);
+  if (event.key === "Escape") { event.preventDefault(); exitCallout(callout); return true; }
+  const range = selection.getRangeAt(0);
+  if ((event.key === "ArrowDown" || event.key === "ArrowRight") && block && !block.nextElementSibling) {
+    const end = range.cloneRange(); end.selectNodeContents(block); end.collapse(false);
+    if (range.compareBoundaryPoints(Range.END_TO_END, end) === 0) { event.preventDefault(); exitCallout(callout); return true; }
+  }
+  if (event.key === "ArrowUp" && callout.previousElementSibling === null && block === callout.firstElementChild?.nextElementSibling) {
+    const start = range.cloneRange(); start.selectNodeContents(block); start.collapse(true);
+    if (range.compareBoundaryPoints(Range.START_TO_START, start) === 0) { event.preventDefault(); exitCallout(callout, true); return true; }
+  }
+  return false;
+}
+
 let pageMarginFrame = 0;
 function requestPageMarginLayout() {
   if (!pageMargin || pageMarginFrame) return;
@@ -378,7 +452,7 @@ function requestPageMarginLayout() {
     const editorRect = editor.getBoundingClientRect();
     let previousPage = null;
     const candidates = [...editor.querySelectorAll("p,li,h2,h3,div,blockquote")].filter(block =>
-      block.tagName !== "DIV" || block.parentElement === editor || block.parentElement?.tagName === "UL" || block.parentElement?.tagName === "OL"
+      !block.matches("blockquote.callout") && (block.tagName !== "DIV" || block.parentElement === editor || block.parentElement?.tagName === "UL" || block.parentElement?.tagName === "OL")
     );
     const buttons = [];
     for (const block of candidates) {
@@ -619,11 +693,6 @@ function createCalloutElement(type, fold = calloutFold, title = "") {
   titleNode.dataset.icon = calloutIcons[canonical] || "ℹ";
   titleNode.textContent = title;
   quote.append(titleNode);
-  if (autoPageEnabled && notebook?.tipo === "apostila" && currentPdfPage) {
-    quote.dataset.page = String(currentPdfPage.page);
-    if (Number.isFinite(currentPdfPage.top)) quote.dataset.pos = String(currentPdfPage.top);
-    quote.classList.add("page-auto", "page-mark");
-  }
   return quote;
 }
 
@@ -652,6 +721,7 @@ function placeCalloutAtCaret(quote, range) {
   const body = document.createElement("p");
   body.append(document.createElement("br"));
   quote.append(body);
+  ensureCalloutExitParagraph(quote);
   setCaretAtEnd(body);
 }
 
@@ -671,6 +741,7 @@ function applyCallout(type, selectedBlocks = null, title = document.getElementBy
       blocks.forEach(block => quote.append(block));
     }
   }
+  ensureCalloutExitParagraph(quote);
   calloutAutocomplete?.setAttribute("aria-hidden", "true");
   schedule();
   requestPageMarginLayout();
@@ -679,13 +750,14 @@ function applyCallout(type, selectedBlocks = null, title = document.getElementBy
 
 function createCalloutFromLiteral(block, type, title = "") {
   const quote = createCalloutElement(type, calloutFold, title);
-  if (block.dataset.page) quote.dataset.page = block.dataset.page;
-  if (block.dataset.pos !== undefined) quote.dataset.pos = block.dataset.pos;
-  if (block.classList.contains("page-auto")) quote.classList.add("page-auto", "page-mark");
   const body = document.createElement("p");
+  if (block.dataset.page) body.dataset.page = block.dataset.page;
+  if (block.dataset.pos !== undefined) body.dataset.pos = block.dataset.pos;
+  if (block.classList.contains("page-auto")) body.classList.add("page-auto", "page-mark");
   body.append(document.createElement("br"));
   quote.append(body);
   block.replaceWith(quote);
+  ensureCalloutExitParagraph(quote);
   setCaretAtEnd(body);
   calloutAutocomplete?.setAttribute("aria-hidden", "true");
   requestPageMarginLayout();
@@ -840,7 +912,11 @@ function executeEditorCommand(command, value) {
 document.querySelector(".toolbar").addEventListener("click", event => {
   const button = event.target.closest("button");
   if (!button) return;
-  if (button.dataset.obsidianCallout) {
+  if (button.id === "exitCallout") {
+    const range = editorSelectionRange();
+    const callout = range?.startContainer.parentElement?.closest("blockquote.callout") || range?.startContainer.closest?.("blockquote.callout");
+    if (callout) exitCallout(callout);
+  } else if (button.dataset.obsidianCallout) {
     applyCallout(button.dataset.obsidianCallout);
   } else if (button.dataset.obsidianInline) {
     applyObsidianInline(button.dataset.obsidianInline);
@@ -898,6 +974,7 @@ document.getElementById("addCanvas").onclick = () => {
 
 editor.addEventListener("input", () => {
   wrapInlineChildrenAtCaret();
+  migrateCalloutPageMetadata();
   if (!formattingCommand) addAutomaticPageMark();
   if (!convertTypedCallout()) updateCalloutAutocomplete();
   requestPageMarginLayout();
@@ -927,6 +1004,18 @@ editor.addEventListener("keydown", event => {
     updateCalloutAutocomplete();
     schedule();
     return;
+  }
+  if (moveCaretOutOfCallout(event)) return;
+  if (event.key === "Enter" && !event.shiftKey) {
+    const selection = window.getSelection();
+    const block = selection?.rangeCount ? findEditableBlock(selection.anchorNode) : null;
+    const callout = block?.closest("blockquote.callout");
+    if (callout && block.tagName === "P" && !block.textContent.trim() && block.nextElementSibling === null) {
+      event.preventDefault();
+      block.remove();
+      exitCallout(callout);
+      return;
+    }
   }
   if (event.key !== "Enter" || event.shiftKey) return;
   const selection = window.getSelection();
@@ -1139,7 +1228,6 @@ function addAutomaticPageMark() {
     requestPageMarginLayout();
     return;
   }
-  if (block.closest("blockquote.callout")?.dataset.page && !block.dataset.page) return;
   if (block.dataset.page || !autoPageEnabled || notebook?.tipo !== "apostila" || !currentPdfPage) return;
   block.dataset.page = String(currentPdfPage.page);
   if (Number.isFinite(currentPdfPage.top)) block.dataset.pos = String(currentPdfPage.top);

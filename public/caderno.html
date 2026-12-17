@@ -48,6 +48,8 @@
     .editor,.editor p,.editor h1,.editor h2,.editor h3,.editor ul,.editor ol,.editor li,.editor blockquote,.editor .page-mark { color:#172033; }
     .editor:focus { outline:3px solid rgba(37,99,235,.16); }
     .editor h1, .editor h2, .editor h3 { line-height:1.25; }
+    .editor p,.editor li,.editor blockquote.callout p,.editor blockquote.callout li { text-align:justify; hyphens:auto; }
+    .editor h1,.editor h2,.editor h3 { text-align:left; }
     .canvas-block { max-width:100%; overflow:hidden; margin:12px 0; border:1px solid #dfe6ef; border-radius:9px; }
     .canvas-block canvas { display:block; width:100%; height:180px; touch-action:none; }
     .canvas-tools { display:flex; flex-wrap:wrap; gap:4px; padding:6px; background:#f8fafc; }
@@ -176,6 +178,7 @@
         <button type="button" data-obsidian-callout="danger" data-testid="obsidian-callout-danger">Danger</button>
         <button type="button" data-obsidian-callout="example" data-testid="obsidian-callout-example">Example</button>
         <button type="button" data-obsidian-callout="quote" data-testid="obsidian-callout-quote">Quote</button>
+        <button id="exitCallout" type="button" data-testid="sair-callout">Sair do quadro</button>
         <select id="obsidianCalloutType" data-testid="obsidian-callout-type" aria-label="Tipo de callout">
           <option value="note">note</option><option value="abstract">abstract</option><option value="summary">summary</option><option value="tldr">tldr</option>
           <option value="info">info</option><option value="todo">todo</option>
@@ -218,6 +221,6 @@
       <section class="editor" id="editor" data-testid="conteudo-pagina" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Conteúdo da página"></section>
     </div>
   </main>
-  <script src="/notebook.js?v=20261217-6"></script>
+  <script src="/notebook.js?v=20261217-7"></script>
 </body>
 </html>
