@@ -7,7 +7,7 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "test": "node --test tests/*.test.js",
-    "test:e2e": "node tests/e2e.js && node tests/e2e-ui.js && node tests/e2e-shelf.js && node tests/e2e-contrast.js",
+    "test:e2e": "node tests/e2e.js && node tests/e2e-ui.js && node tests/e2e-shelf.js && node tests/e2e-contrast.js && node tests/e2e-covers.js && node tests/e2e-notebook-auto.js",
     "test:all": "npm run test && npm run test:e2e",
     "search:rebuild": "node server/rebuild-index.js"
   },

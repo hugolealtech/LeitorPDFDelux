@@ -146,3 +146,14 @@
   - `docker compose up -d --build`: passou; container `healthy` e `/health` retornou `{"status":"ok"}`.
   - Smoke check isolado no container Node 22/Ghostscript: miniatura JPEG válida e compressão sem aumento de tamanho, com uma página preservada.
   - Versão de cache alterada para `20261216-4` nos assets referenciados pelas páginas.
+
+## Miniaturas da biblioteca e páginas automáticas no caderno
+- Data: 2026-12-17
+- Resultado: corrigida a sobreposição do fallback sobre a miniatura da estante; adicionadas capas pequenas na lista e caixas de seleção com visual compacto e área de toque de 44 px. Cadernos vinculados agora carimbam blocos novos com a página atual do PDF, preservam a página em edições posteriores e permitem navegar pelo selo, incluindo posição vertical quando disponível. Cadernos livres e conteúdo antigo seguem sem carimbos automáticos.
+- Verificações executadas:
+  - `node -c` nos scripts alterados e `git diff --check`: passaram.
+  - `npm run test:all`: passou com 23 testes unitários/HTTP e os E2E antigos e novos.
+  - `tests/e2e-notebook-auto.js`: verificou páginas 1 e 3, Enter, edição sem recarimbo, clique e retorno à página, parâmetro `?page=`, recarga, caderno livre, opção desligada, marcador manual, sanitização, busca, exportação Markdown/ZIP e impressão.
+  - `tests/e2e-covers.js`: presente no fluxo; pulou a verificação visual da miniatura porque Ghostscript não está instalado no host.
+  - `tests/e2e-shelf.js` e `tests/e2e-contrast.js`: passaram sem alteração.
+  - Assets da biblioteca, leitor e caderno atualizados para `20261217-2`. O script personalizado de salvamento usa `Cache-Control: no-cache, no-store, must-revalidate`; `public/pdfjs/web/viewer.html` permaneceu intacto.
