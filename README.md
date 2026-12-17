@@ -118,6 +118,14 @@ npx playwright install chromium
 npm run test:all
 ```
 
+## Exportar PDF compactado
+
+No leitor, use **Exportar PDF** para baixar uma copia compactada com as anotações atuais do pdf.js. Os niveis disponiveis são `leve`, `equilibrado` e `maximo`; o padrao é `equilibrado`. O servidor tenta Ghostscript quando esta disponivel e aplica a menor resposta valida como fallback do `pdf-lib`. Se nenhuma resposta ficar menor, devolve o original. O resultado possui o mesmo numero de paginas e nao altera o PDF, o registro, os backups ou os ETags no servidor.
+
+## Uso no celular
+
+No leitor com largura de até 800 px, use os botoes **PDF**, **Ambos** e **Caderno** para escolher o painel visivel; `Ambos` preserva a proporcao 65/35. No caderno, a barra pode ser recolhida pelo botao **Ferramentas**, mantendo todos os controles acessiveis por rolagem horizontal e toque.
+
 ## Limitacoes
 
 - Autenticacao basica opcional por bearer token.

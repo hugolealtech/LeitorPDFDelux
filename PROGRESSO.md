@@ -125,3 +125,11 @@
   - `node -c` nos scripts alterados e `git diff --check`: passaram.
   - Verificação de exclusão em container Docker com volumes temporários: PDF físico e registro órfão removidos; o E2E isolado também confirmou a remoção do caderno vinculado e dos backups anteriores. Os diretórios reais não foram usados.
   - `docker compose up -d`: serviço ficou `healthy`; `/health` retornou `{"status":"ok"}` e assets versão `20261216-3` foram servidos na porta 8096.
+
+## Responsividade, exportação compactada e reorganização do caderno
+- Data: 2026-12-16
+- Resultado: adicionada compressão PDF opcional com Ghostscript e fallback `pdf-lib`, exportação separada no leitor, alternador móvel PDF/Ambos/Caderno, tema escuro coerente no leitor e no caderno, refinamentos responsivos da biblioteca e organização da barra do caderno em grupos com controles compactos e acessíveis.
+- Verificacoes executadas:
+  - Novos testes unitários em `tests/compress.test.js` validam PDF válido, assinatura inválida, limite e isolamento dos diretórios reais.
+  - Novo E2E `tests/e2e-ui.js` cobre biblioteca, leitor e caderno em larguras móvel, tablet e desktop, persistência do alternador e tema escuro.
+  - `node -c` nos scripts alterados e `git diff --check` executados após a implementação.
