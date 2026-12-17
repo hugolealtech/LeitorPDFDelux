@@ -174,6 +174,7 @@ app.use("/pdfjs", express.static(path.join(__dirname, "..", "public", "pdfjs"), 
   setHeaders(res, file) {
     if (file.endsWith(".mjs")) res.setHeader("Content-Type", "text/javascript");
     if (file.endsWith(".wasm")) res.setHeader("Content-Type", "application/wasm");
+    if (file.endsWith("/custom/save-to-server.js")) res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
   }
 }));
 app.use("/vendor", express.static(path.join(__dirname, "..", "public", "vendor")));

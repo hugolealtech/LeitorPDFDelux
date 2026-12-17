@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Leitor</title>
 <meta http-equiv="Cache-Control" content="no-cache">
-<link rel="stylesheet" href="/app.css?v=20261216-4"><style>
+<link rel="stylesheet" href="/app.css?v=20261217-2"><style>
 html,body{width:100%;height:100%;overflow:hidden}body>header{height:64px;box-sizing:border-box;min-width:0}body>header a{color:#2563eb;font-weight:700;text-decoration:none;flex:0 0 auto}body>header h1{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}body>header button{border:1px solid #dfe6ef;border-radius:8px;background:#fff;color:#172033;min-height:44px;padding:0 14px;flex:0 0 auto}
 .dark body>header a{color:#93c5fd}.dark body>header button{border-color:#475569;background:#263447;color:#f8fafc}.dark body>header .reader-actions #exportPdf{background:#1d4ed8;border-color:#1d4ed8;color:#fff}.dark .notebook-empty{background:#1f2937;color:#f8fafc}.dark .notebook-empty button{background:#1d4ed8;color:#fff}
 .mobile-toggle{display:none}.back-icon{display:none}.reader-actions{display:flex;align-items:center;gap:6px}.quality{min-height:44px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)}.export-status{position:fixed;z-index:30;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:calc(100vw - 24px);padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);box-shadow:0 8px 24px rgba(15,23,42,.18);font-size:13px}
@@ -15,6 +15,7 @@ html,body{width:100%;height:100%;overflow:hidden}body>header{height:64px;box-siz
 <script>
 if(localStorage.getItem("libraryTheme")=== "dark")document.documentElement.classList.add("dark");
 const id=new URL(location.href).searchParams.get("id");
+const requestedPage=(()=>{const value=Number(new URL(location.href).searchParams.get("page"));return Number.isInteger(value)&&value>0?value:null})();
 function syncReaderViewport(){
   const height=window.visualViewport?.height||window.innerHeight;
   document.documentElement.style.setProperty("--reader-height",`${height}px`);
@@ -48,16 +49,23 @@ document.getElementById("createNotebook").onclick=async()=>{
   const n=await response.json();notebookFrame.hidden=false;notebookEmpty.hidden=true;
   notebookFrame.src="/caderno.html?id="+encodeURIComponent(n.id)+"&embedded=1";
 };
-fetch("/api/files/"+encodeURIComponent(id)+"/state").then(r=>r.json()).then(s=>{setTimeout(()=>postPage(s.page),600)});
-function postPage(page){try{pdf.contentWindow.postMessage({type:"goToPage",page},"*")}catch(e){}}
-mark.onclick=()=>{try{const app=pdf.contentWindow.PDFViewerApplication;const page=app?.page||1;notebook.contentWindow.postMessage({type:"markPage",page},"*")}catch(e){notebook.contentWindow.postMessage({type:"markPage",page:1},"*")}};
+fetch("/api/files/"+encodeURIComponent(id)+"/state").then(r=>r.json()).then(s=>{setTimeout(()=>postPage(requestedPage||s.page),600)});
+function postPage(page,top){try{pdf.contentWindow.postMessage({type:"goToPage",page,...(Number.isFinite(top)?{top}:{})},location.origin)}catch(e){}}
+function currentPdfPosition(page){try{const app=pdf.contentWindow.PDFViewerApplication,top=app?.pdfViewer?._location?.top;return {type:"currentPdfPage",page:Number(page)||app?.page||1,...(Number.isFinite(top)?{top}:{})}}catch(e){return {type:"currentPdfPage",page:Number(page)||1}}}
+function sendCurrentPdfPage(page){if(notebook.contentWindow)notebook.contentWindow.postMessage(currentPdfPosition(page),location.origin)}
+mark.onclick=()=>{try{const app=pdf.contentWindow.PDFViewerApplication;const page=app?.page||1,top=app?.pdfViewer?._location?.top;notebook.contentWindow.postMessage({type:"markPage",page,...(Number.isFinite(top)?{top}:{})},location.origin)}catch(e){notebook.contentWindow.postMessage({type:"markPage",page:1},location.origin)}};
 const exportButton=document.getElementById("exportPdf"),exportLevel=document.getElementById("exportLevel"),exportStatus=document.getElementById("exportStatus");
 exportLevel.value=localStorage.getItem("readerExportLevel")||"equilibrado";
 exportLevel.onchange=()=>localStorage.setItem("readerExportLevel",exportLevel.value);
 exportButton.onclick=async()=>{const app=pdf.contentWindow.PDFViewerApplication;if(!app?.pdfDocument){exportStatus.hidden=false;exportStatus.textContent="O PDF ainda está carregando.";return}exportButton.disabled=true;exportStatus.hidden=false;exportStatus.textContent="Compactando…";try{const bytes=await app.pdfDocument.saveDocument();const response=await fetch("/api/export/compress?nivel="+encodeURIComponent(exportLevel.value),{method:"POST",headers:{"Content-Type":"application/pdf","Accept":"application/pdf"},body:new Blob([bytes],{type:"application/pdf"})});if(!response.ok){let message="Não foi possível compactar o PDF.";try{const body=await response.json();message=body.message||message}catch(e){}throw new Error(message)}const blob=await response.blob(),originalSize=Number(response.headers.get("X-Original-Size")||bytes.byteLength),compressedSize=Number(response.headers.get("X-Compressed-Size")||blob.size),percent=Math.max(0,Math.round((1-compressedSize/originalSize)*100));const mb=value=>value>=1048576?(value/1048576).toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:1})+" MB":(value/1048576).toFixed(2)+" MB";const a=document.createElement("a"),url=URL.createObjectURL(blob);a.href=url;a.download=(title.textContent||"apostila").replace(/\.pdf$/i," - compactado.pdf");document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);exportStatus.textContent=`${mb(originalSize)} → ${mb(compressedSize)} (−${percent}%)`}catch(error){exportStatus.textContent=error.message||"Não foi possível compactar o PDF."}finally{exportButton.disabled=false}};
 window.addEventListener("message",e=>{
-  if(e.data?.type==="pageChanged")fetch("/api/files/"+encodeURIComponent(id)+"/state",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({page:e.data.page})});
-  if(e.data?.type==="goToPdfPage")postPage(e.data.page);
+  if(e.origin!==location.origin)return;
+  if(e.source===pdf.contentWindow&&e.data?.type==="pageChanged"){
+    fetch("/api/files/"+encodeURIComponent(id)+"/state",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({page:e.data.page})});
+    notebook.contentWindow?.postMessage({type:"currentPdfPage",page:Number(e.data.page),...(Number.isFinite(Number(e.data.top))?{top:Number(e.data.top)}:{})},location.origin);
+  }
+  if(e.source===notebook.contentWindow&&e.data?.type==="pageChangedReady")sendCurrentPdfPage();
+  if(e.source===notebook.contentWindow&&e.data?.type==="goToPdfPage")postPage(Number(e.data.page),Number.isFinite(Number(e.data.top))?Number(e.data.top):undefined);
 });
 const split=document.getElementById("splitter"),pane=document.querySelector(".notebook-pane");let dragging=false;
 split.onpointerdown=()=>dragging=true;window.onpointerup=()=>dragging=false;

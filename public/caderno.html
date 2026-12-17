@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Caderno 2.0</title>
   <meta http-equiv="Cache-Control" content="no-cache">
-  <script src="/vendor/dompurify.min.js?v=20261216-4"></script>
-  <script src="/vendor/turndown.js?v=20261216-4"></script>
-  <script src="/vendor/jszip.min.js?v=20261216-4"></script>
-  <link rel="stylesheet" href="/app.css?v=20261216-4">
+  <script src="/vendor/dompurify.min.js?v=20261217-2"></script>
+  <script src="/vendor/turndown.js?v=20261217-2"></script>
+  <script src="/vendor/jszip.min.js?v=20261217-2"></script>
+  <link rel="stylesheet" href="/app.css?v=20261217-2">
   <script>if(localStorage.getItem("libraryTheme")=== "dark")document.documentElement.classList.add("dark");if(new URLSearchParams(location.search).get("embedded")=== "1")document.documentElement.classList.add("embedded")</script>
   <style>
     * { box-sizing: border-box; }
@@ -52,7 +52,9 @@
     .canvas-block canvas { display:block; width:100%; height:180px; touch-action:none; }
     .canvas-tools { display:flex; flex-wrap:wrap; gap:4px; padding:6px; background:#f8fafc; }
     .canvas-tools button, .canvas-tools select, .canvas-tools input { min-height:44px; }.canvas-tools .tool,.canvas-tools .color,.canvas-tools .undo,.canvas-tools .clear{min-width:44px}
-    .page-mark { display:inline-block; border-radius:5px; background:#dbeafe; padding:2px 6px; color:#1e40af; cursor:pointer; }
+    .page-mark { display:inline-block; white-space:nowrap; border-radius:5px; background:#dbeafe; padding:2px 6px; color:#1e40af; cursor:pointer; }
+    .page-auto { font-size:.78em; vertical-align:baseline; }
+    .canvas-page-mark { align-self:center; font:inherit; text-decoration:none; }
     .dark body { background:#111827; color:#f8fafc; }
     .dark .notebook,.dark .notebook-header,.dark .toolbar,.dark .tabs,.dark .tool-group,.dark .canvas-tools{background:#1f2937;border-color:#374151}.dark .toolbar button,.dark .toolbar select,.dark .color-control{background:#263447;color:#f8fafc;border-color:#475569}.dark .tool-group-label,.dark .status{color:#cbd5e1}.dark .tabs .page-tab{background:#263447;border-color:#475569}.dark .tab{color:#e2e8f0}.dark .page-tab.active{background:#1e3a5f;border-color:#60a5fa}.dark #title{background:#263447;color:#f8fafc;border-color:#475569}.dark .editor{box-shadow:none}.dark .tab-delete{color:#fecaca}.status{border-radius:999px;padding:5px 9px;font-weight:800}.status[data-state="saved"]{color:#166534;background:#dcfce7}.status[data-state="saving"]{color:#92400e;background:#fef3c7}.status[data-state="error"]{color:#991b1b;background:#fee2e2}.dark .status[data-state="saved"]{color:#86efac;background:#14532d}.dark .status[data-state="saving"]{color:#fde68a;background:#78350f}.dark .status[data-state="error"]{color:#fecaca;background:#7f1d1d}
     .dark .brand { color:#bfdbfe; }
@@ -121,6 +123,7 @@
       <div class="tool-group" aria-label="Páginas">
         <span class="tool-group-label">Página</span>
         <button id="bookmarkPage" data-testid="marcar-pagina" type="button" aria-pressed="false">☆ Marcar página</button>
+        <button id="autoPage" data-testid="pagina-automatica" type="button" aria-pressed="true">Página automática</button>
         <button id="addPage" data-testid="adicionar-pagina" type="button">+ Página</button>
         <button id="addCanvas" data-testid="adicionar-quadro" type="button">+ Quadro</button>
       </div>
@@ -133,6 +136,6 @@
     <nav class="tabs" id="tabs" data-testid="lista-paginas" role="tablist" aria-label="Páginas do caderno"></nav>
     <section class="editor" id="editor" data-testid="conteudo-pagina" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Conteúdo da página"></section>
   </main>
-  <script src="/notebook.js?v=20261216-4"></script>
+  <script src="/notebook.js?v=20261217-2"></script>
 </body>
 </html>

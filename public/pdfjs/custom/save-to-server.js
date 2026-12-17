@@ -47,10 +47,17 @@ waitForApp().then(app => {
   app.eventBus?.on("annotationeditorstateschanged", () => { dirty = true; });
   app.eventBus?.on("annotationeditorparamschanged", () => { dirty = true; });
   app.eventBus?.on("pagechanging", event => {
-    window.parent?.postMessage({ type: "pageChanged", page: event.pageNumber }, "*");
+    const top = app.pdfViewer?._location?.top;
+    window.parent?.postMessage({ type: "pageChanged", page: event.pageNumber, ...(Number.isFinite(top) ? { top } : {}) }, "*");
   });
   window.addEventListener("message", event => {
-    if (event.data?.type === "goToPage" && app.pdfViewer) app.pdfViewer.currentPageNumber = Number(event.data.page) || 1;
+    if (event.source !== window.parent || event.origin !== location.origin || event.data?.type !== "goToPage" || !app.pdfViewer) return;
+    const pageNumber = Number(event.data.page);
+    if (!Number.isInteger(pageNumber) || pageNumber < 1) return;
+    const top = Number(event.data.top);
+    if (Number.isFinite(top) && typeof app.pdfViewer.scrollPageIntoView === "function") {
+      app.pdfViewer.scrollPageIntoView({ pageNumber, destArray: [null, { name: "XYZ" }, null, top, null] });
+    } else app.pdfViewer.currentPageNumber = pageNumber;
   });
   fetch(new URLSearchParams(location.search).get("file"), { method: "HEAD" })
     .catch(() => {});

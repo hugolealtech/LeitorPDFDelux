@@ -50,6 +50,10 @@ A biblioteca usa pastas à esquerda e itens à direita. Use a caixa de seleção
 
 O controle **Lista | Estante** alterna a visualização da pasta atual. Lista continua como padrão. A estante usa miniaturas locais da primeira página, carregadas sob demanda e guardadas em cache; sem Ghostscript ou se a miniatura falhar, aparece uma capa genérica. Filtro, ordenação, seleção, ações e movimentação permanecem disponíveis nos dois modos.
 
+### Páginas automáticas nas anotações
+
+Nos cadernos vinculados a uma apostila, **Página automática** vem ligada e carimba cada novo bloco com a página do PDF que estava visível quando você começou a escrever. O selo mantém essa página mesmo que o texto seja editado depois, e pode ser clicado para voltar ao ponto correspondente. A posição vertical é guardada quando o leitor a informa. Cadernos livres e anotações antigas não recebem carimbos retroativos. O botão **Marcar página** continua disponível para inserir um marcador manual; ao abrir um caderno integrado sozinho, clicar num selo abre o leitor diretamente naquela página.
+
 Arquivos externos podem ser soltos sobre uma pasta ou sobre o painel da pasta ativa. Em conflito, escolha manter ambos, substituir com backup ou ignorar. Depois de mover, use **Desfazer** na mensagem por até 10 minutos.
 
 PDFs com caderno aparecem agrupados na mesma linha como **Caderno integrado**. O vínculo usa o UUID do PDF, então arrastar ou mover o PDF também mantém seu caderno na pasta de destino. Em cada PDF, **Organizar em pasta** cria uma subpasta com o nome do arquivo sem a extensão `.pdf` e move o conjunto para ela; outras apostilas também podem ser arrastadas para essa subpasta.
